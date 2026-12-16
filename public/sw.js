@@ -1,7 +1,7 @@
 // Service Worker لنظام كاشير السقا — شغل كامل بدون إنترنت
 // استراتيجية: الملفات الثابتة (chunks/صور/خطوط) من الكاش أولاً (أسرع + مضمونة أوف لاين)
 // الصفحات: الشبكة أولاً وحفظ نسخة، ولو النت قاطع نرجع للنسخة المحفوظة
-const CACHE = 'saqqa-pos-v6';
+const CACHE = 'saqqa-pos-v7'; // v7: الكاش القديم كان ممكن يكون فيه بيانات تنقّل (RSC) مكان صفحة الاستعلام
 
 // كل صفحات البرنامج بتتخزّن مقدماً أول تشغيل أونلاين — عشان تشتغل أوف لاين حتى لو معدّتش عليها
 const ROUTES = [
@@ -27,8 +27,19 @@ self.addEventListener('install', (e) => {
 
 self.addEventListener('activate', (e) => {
   e.waitUntil(
-    caches.keys().then((keys) => Promise.all(keys.filter((k) => k.startsWith('saqqa-pos-') && k !== CACHE).map((k) => caches.delete(k))))
-      .then(() => self.clients.claim())
+    caches.keys().then((keys) => {
+      const old = keys.filter((k) => k.startsWith('saqqa-pos-') && k !== CACHE);
+      return Promise.all(old.map((k) => caches.delete(k))).then(() => old.length);
+    })
+      .then((hadOld) => self.clients.claim().then(() => hadOld))
+      .then(async (hadOld) => {
+        // صفحة الاستعلام اللي اتفتحت من الكاش البايظ (ظاهر فيها كلام غريب) → نفتحها تاني صح مرة واحدة
+        if (!hadOld) return;
+        const wins = await self.clients.matchAll({ type: 'window' });
+        for (const w of wins) {
+          try { if (new URL(w.url).pathname === '/inquiry') await w.navigate(w.url); } catch {}
+        }
+      })
   );
 });
 
@@ -38,9 +49,17 @@ const isStatic = (url) =>
   url.host === 'fonts.gstatic.com' ||
   /\.(js|css|png|jpg|jpeg|svg|woff2?|ico)$/.test(url.pathname);
 
+// طلبات التنقّل الداخلي في Next.js (RSC) — دي بيانات مش صفحة، مانخزّنهاش أبداً
+// (لو اتخزنت مكان الصفحة، الصفحة بتفتح كلام غريب بدل الشاشة)
+const isRsc = (req, url) =>
+  url.searchParams.has('_rsc') || req.headers.get('RSC') === '1' || req.headers.has('Next-Router-Prefetch') ||
+  req.headers.has('Next-Router-State-Tree');
+const isHtml = (res) => (res.headers.get('Content-Type') || '').includes('text/html');
+
 self.addEventListener('fetch', (e) => {
   if (e.request.method !== 'GET') return;
   const url = new URL(e.request.url);
+  if (url.origin === location.origin && isRsc(e.request, url)) return; // الشبكة مباشرة
 
   // الملفات الثابتة (بأسماء فيها hash فمبتتغيّرش): من الكاش أولاً — أسرع ومضمونة أوف لاين
   if (isStatic(url)) {
@@ -63,12 +82,13 @@ self.addEventListener('fetch', (e) => {
   if (url.origin !== location.origin) return; // مانتدخلش في Supabase أو بوابة الواتساب
 
   // صفحة المندوب: الكاش الأول عشان تفتح فوراً حتى والنت ضعيف، والتحديث ورا الكواليس
-  if (REP_ROUTES.includes(url.pathname)) {
+  if (REP_ROUTES.includes(url.pathname) && e.request.mode === 'navigate') {
     e.respondWith(
       caches.open(CACHE).then(async (cache) => {
-        const hit = await cache.match(url.pathname);
+        let hit = await cache.match(url.pathname);
+        if (hit && !isHtml(hit)) { await cache.delete(url.pathname); hit = null; } // نسخة بايظة
         const net = fetch(e.request)
-          .then((res) => { if (res.ok) cache.put(url.pathname, res.clone()); return res; })
+          .then((res) => { if (res.ok && isHtml(res)) cache.put(url.pathname, res.clone()); return res; })
           .catch(() => null);
         return hit || (await net) || new Response('غير متصل بالإنترنت', {
           status: 503, headers: { 'Content-Type': 'text/plain; charset=utf-8' },
@@ -83,11 +103,11 @@ self.addEventListener('fetch', (e) => {
     caches.open(CACHE).then(async (cache) => {
       try {
         const res = await fetch(e.request);
-        if (res.ok) cache.put(e.request, res.clone());
+        if (res.ok && isHtml(res)) cache.put(e.request, res.clone());
         return res;
       } catch {
         const hit = await cache.match(e.request) || await cache.match(url.pathname);
-        if (hit) return hit;
+        if (hit && (e.request.mode !== 'navigate' || isHtml(hit))) return hit;
         if (e.request.mode === 'navigate') {
           // أي صفحة اتفتحت أوف لاين ومش متخزّنة → نرجّع أقرب صفحة مخزّنة
           const shell = (await cache.match('/pos')) || (await cache.match('/')) || (await cache.match('/login'))
