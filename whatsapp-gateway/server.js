@@ -15,7 +15,12 @@ import makeWASocket, {
 } from '@whiskeysockets/baileys';
 
 const PORT = Number(process.env.PORT || 3900);
-const TOKEN = process.env.WA_TOKEN || 'saqqa-secret';
+const TOKEN = process.env.WA_TOKEN || '';
+if (TOKEN.length < 32 || TOKEN === 'saqqa-secret') {
+  throw new Error('WA_TOKEN must be a unique secret of at least 32 characters');
+}
+const AUTH_DIR = process.env.AUTH_DIR || 'auth';
+const allowedOrigins = new Set((process.env.ALLOWED_ORIGINS || '').split(',').map(s => s.trim()).filter(Boolean));
 // ===== إعدادات الحماية من الحظر =====
 const MIN_DELAY = Number(process.env.MIN_DELAY_SEC || 25); // أقل تأخير بين رسالتين (ثانية)
 const MAX_DELAY = Number(process.env.MAX_DELAY_SEC || 70); // أقصى تأخير
@@ -25,8 +30,10 @@ const HOUR_END = Number(process.env.HOUR_END || 22); // نهاية ساعات ا
 
 const logger = pino({ level: 'warn' });
 const app = express();
-app.use(cors());
-app.use(express.json());
+app.disable('x-powered-by');
+app.use(cors({ origin(origin, cb) { cb(null, !origin || allowedOrigins.has(origin)); } }));
+app.use(express.json({ limit: '32kb' }));
+app.use((req, res, next) => { res.set('Cache-Control', 'no-store'); next(); });
 
 let sock = null;
 let lastQr = '';
@@ -44,7 +51,7 @@ function auth(req, res, next) {
 }
 
 async function startSock() {
-  const { state, saveCreds } = await useMultiFileAuthState('auth');
+  const { state, saveCreds } = await useMultiFileAuthState(AUTH_DIR);
   const { version } = await fetchLatestBaileysVersion();
   sock = makeWASocket({
     version,
@@ -64,7 +71,8 @@ async function startSock() {
       connected = true;
       lastQr = '';
       meNumber = (sock.user?.id || '').split(':')[0];
-      console.log('✅ واتساب متصل:', meNumber);
+      console.log('WhatsApp connected');
+      void worker();
     }
     if (connection === 'close') {
       connected = false;
@@ -119,15 +127,13 @@ async function worker() {
       const jid = job.phone + '@s.whatsapp.net';
       const check = await sock.onWhatsApp(job.phone);
       if (!check || !check.length || !check[0].exists) {
-        console.log('⛔ رقم مش على واتساب، اتشال:', job.phone);
+        console.log('Recipient unavailable');
         continue;
       }
       // محاكاة "يكتب الآن..." قبل الإرسال
-      await sock.sendPresenceUpdate('composing', jid);
-      await new Promise((r) => setTimeout(r, rand(2000, 6000)));
       await sock.sendMessage(check[0].jid || jid, { text: job.message });
       sentToday++;
-      console.log(`📤 اتبعت لـ ${job.phone} (${sentToday}/${DAILY_CAP} النهارده)`);
+      console.log('Message sent');
     } catch (e) {
       console.log('❌ فشل إرسال:', e.message);
       if (job.retries === undefined) job.retries = 0;
@@ -143,7 +149,9 @@ async function worker() {
   working = false;
 }
 
-app.get('/status', (req, res) => {
+app.get('/healthz', (req, res) => res.json({ ok: true }));
+
+app.get('/status', auth, (req, res) => {
   resetDaily();
   res.json({
     connected,
@@ -155,7 +163,7 @@ app.get('/status', (req, res) => {
   });
 });
 
-app.get('/qr', async (req, res) => {
+app.get('/qr', auth, async (req, res) => {
   if (connected) return res.json({ connected: true });
   if (!lastQr) return res.json({ qr: '' });
   const dataUrl = await QRCode.toDataURL(lastQr, { width: 300 });
@@ -166,7 +174,9 @@ app.post('/send', auth, (req, res) => {
   const { phone, message } = req.body || {};
   if (!phone || !message) return res.status(400).json({ error: 'phone و message مطلوبين' });
   if (!connected) return res.status(503).json({ error: 'الواتساب غير متصل' });
-  queue.push({ phone: String(phone).replace(/[^0-9]/g, ''), message: String(message) });
+  if (typeof phone !== 'string' || !/^\d{8,15}$/.test(phone) || typeof message !== 'string' || message.length > 4000) return res.status(400).json({ error: 'invalid phone or message' });
+  if (queue.length >= 200) return res.status(429).json({ error: 'queue full' });
+  queue.push({ phone, message });
   worker();
   res.json({ queued: true, position: queue.length });
 });
@@ -182,5 +192,5 @@ app.post('/logout', auth, async (req, res) => {
 app.listen(PORT, () => {
   console.log(`🚀 بوابة واتساب السقا شغالة على http://localhost:${PORT}`);
   console.log(`🛡️ الحماية: تأخير ${MIN_DELAY}-${MAX_DELAY}ث | حد يومي ${DAILY_CAP} | ساعات ${HOUR_START}-${HOUR_END}`);
-  startSock();
+  startSock().catch(e => { console.error('WhatsApp startup failed:', e.message); process.exit(1); });
 });
