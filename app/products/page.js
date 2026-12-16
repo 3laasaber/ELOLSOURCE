@@ -13,6 +13,7 @@ import {
   deleteProductsBulk,
   getRole,
 } from '@/lib/db';
+import { verifyAdminPassword } from '@/lib/auth';
 import { num } from '@/lib/format';
 import { parsePdfProducts } from '@/lib/pdfImport';
 import { confirmBox, dangerBox, promptBox } from '@/lib/ui';
@@ -251,7 +252,7 @@ export default function ProductsPage() {
     if (getRole() !== 'admin') { setMsg('⛔ المسح للأدمن بس'); return; }
     if (!(await dangerBox({ title: 'مسح الأصناف المحددة', message: `مسح ${selected.size} صنف محدد نهائياً من البرنامج والسحابة؟`, confirmText: 'امسح' }))) return;
     const pass = await promptBox({ title: 'تأكيد الأدمن', icon: '🔐', message: 'اكتب كلمة سر الأدمن للتأكيد:', password: true, placeholder: '••••' });
-    if (pass !== settings.adminPassword) { setMsg('⛔ كلمة السر غير صحيحة — مفيش حاجة اتمسحت'); return; }
+    if (!(await verifyAdminPassword(pass))) { setMsg('⛔ كلمة السر غير صحيحة — مفيش حاجة اتمسحت'); return; }
     setProgress({ done: 0, total: 1, label: 'بنمسح الأصناف المحددة' });
     const n = await deleteProductsBulk([...selected]);
     setProgress(null);

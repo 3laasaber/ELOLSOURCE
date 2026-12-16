@@ -17,8 +17,8 @@ import {
   getRole,
   getCashierName,
   listReps,
-  verifyAdminPassword,
 } from '@/lib/db';
+import { verifyAdminPassword } from '@/lib/auth';
 import { num, todayISO, fmtDate, normalizePhone } from '@/lib/format';
 import { buildMessage, invoiceLink, waMeLink, gatewaySend, gatewayStatus, notifyAdmin } from '@/lib/wa';
 import { confirmBox, promptBox } from '@/lib/ui';

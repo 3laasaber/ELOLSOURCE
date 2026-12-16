@@ -1,8 +1,7 @@
 'use client';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
-import { resolveLogin } from '@/lib/db';
-import { needSecondFactor, verifyCode } from '@/lib/twofa';
+import { login } from '@/lib/auth';
 
 const ROLE_HOME = { admin: '/', accountant: '/', cashier: '/' };
 
@@ -12,7 +11,7 @@ export default function LoginPage() {
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
   // الخطوة التانية: كود تطبيق Authenticator
-  const [pending, setPending] = useState(null); // { user, offline }
+  const [pending, setPending] = useState(null); // { offline }
   const [code, setCode] = useState('');
 
   function enter(u) {
@@ -22,23 +21,18 @@ export default function LoginPage() {
     router.replace(ROLE_HOME[u.role] || '/pos');
   }
 
+  // كلمة السر بتتراجع على السيرفر (ولو مفيش نت: من الجهاز لو دخلت عليه قبل كده)
   async function submit(e) {
     e.preventDefault();
     if (busy) return;
-    const u = resolveLogin(pin);
-    if (!u) {
-      setErr('كلمة السر غير صحيحة');
-      setPin('');
-      return;
-    }
     setBusy(true);
     setErr('');
-    const st = await needSecondFactor();
+    const r = await login(pin);
     setBusy(false);
-    if (st.block) { setErr(st.block); return; }
-    if (!st.need) { enter(u); return; }
-    setPending({ user: u, offline: st.offline });
-    setCode('');
+    if (r.ok) { enter(r.user); return; }
+    if (r.need_code) { setPending({ offline: !!r.offline }); setCode(''); return; }
+    setErr(r.error || 'كلمة السر غير صحيحة');
+    setPin('');
   }
 
   async function submitCode(e) {
@@ -46,10 +40,11 @@ export default function LoginPage() {
     if (busy || !pending) return;
     setBusy(true);
     setErr('');
-    const r = await verifyCode(pending.user.role, code, pending.offline);
+    const r = await login(pin, code);
     setBusy(false);
-    if (r.ok) { enter(pending.user); return; }
-    setErr(r.error);
+    if (r.ok) { enter(r.user); return; }
+    if (!r.need_code) { setPending(null); setPin(''); }
+    setErr(r.error || 'الكود غلط');
     setCode('');
   }
 

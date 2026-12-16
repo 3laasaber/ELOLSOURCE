@@ -25,6 +25,7 @@ import {
   customerAccountLocal,
 } from '@/lib/db';
 import { num, fmtDate, fmtTime } from '@/lib/format';
+import { repLogin } from '@/lib/auth';
 import BarcodeScanner from '@/components/BarcodeScanner';
 import ImageZoom from '@/components/ImageZoom';
 import { useLazyImages } from '@/lib/useLazyImages';
@@ -36,6 +37,7 @@ const normSearch = (s) => String(s || '').replace(/[\s*]/g, '');
 export default function InquiryPage() {
   const router = useRouter();
   const [authed, setAuthed] = useState(false);
+  const [logging, setLogging] = useState(false);
   const [pass, setPass] = useState('');
   const [err, setErr] = useState('');
   const [products, setProducts] = useState([]);
@@ -253,27 +255,26 @@ export default function InquiryPage() {
 
   const ar = settings.arabicDigits;
 
-  function login(e) {
+  // الكود بيتراجع على السيرفر (ولو مفيش نت: كود دخل على الموبايل ده قبل كده)
+  async function login(e) {
     e.preventDefault();
-    const code = pass.trim();
-    // كود مندوب؟ يدخل باسمه — والطلبات والتحصيل بيوصلوا منسوبين ليه
-    const rep = (settings.repUsers || []).find((r) => r.code && r.code === code && r.name);
-    if (rep) {
-      sessionStorage.setItem('saqqa_inquiry', '1');
-      sessionStorage.setItem('saqqa_rep_name', rep.name);
-      setRepName(rep.name);
-      setAuthed(true);
+    if (logging) return;
+    setLogging(true);
+    const r = await repLogin(pass);
+    setLogging(false);
+    if (!r.ok) {
+      setErr(r.error || 'الكود غلط');
+      setPass('');
       return;
     }
-    if (code === (settings.inquiryPassword || '261179')) {
-      sessionStorage.setItem('saqqa_inquiry', '1');
-      sessionStorage.removeItem('saqqa_rep_name');
-      setRepName('');
-      setAuthed(true);
-      return;
-    }
-    setErr('الكود غلط');
-    setPass('');
+    sessionStorage.setItem('saqqa_inquiry', '1');
+    if (r.name) sessionStorage.setItem('saqqa_rep_name', r.name);
+    else sessionStorage.removeItem('saqqa_rep_name');
+    setRepName(r.name || '');
+    setErr('');
+    setAuthed(true);
+    // بعد الدخول بس المندوب يقدر يسحب العملاء (محتاجين توكنه)
+    if (!r.offline && !staffRef.current && cloudEnabled()) pullPrices(true);
   }
 
   // 💬 يبعت الصنف للتاجر — الصورة كمان لو الموبايل بيدعم المشاركة بملفات
@@ -337,7 +338,7 @@ export default function InquiryPage() {
           <form onSubmit={login}>
             <input type="password" autoFocus value={pass} onChange={(e) => setPass(e.target.value)} placeholder="••••" dir="ltr" />
             {err && <p className="red-text" style={{ marginTop: 8 }}>{err}</p>}
-            <button className="btn-accent" style={{ marginTop: 14, width: '100%', justifyContent: 'center' }}>دخول</button>
+            <button className="btn-accent" disabled={logging} style={{ marginTop: 14, width: '100%', justifyContent: 'center' }}>{logging ? '⏳' : 'دخول'}</button>
           </form>
           {inApp && (
             <button className="btn-sm" style={{ marginTop: 12, width: '100%', justifyContent: 'center' }} onClick={backToApp}>

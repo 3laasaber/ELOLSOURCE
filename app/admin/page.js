@@ -24,6 +24,8 @@ import { SCHEMA_SQL, DRIVE_SCRIPT, HARDEN_SQL } from '@/lib/setupTexts';
 import { num, todayISO } from '@/lib/format';
 import InvoiceDoc from '@/components/InvoiceDoc';
 import { confirmBox, dangerBox } from '@/lib/ui';
+import { serverMode } from '@/lib/auth';
+import CredsCard from '@/components/CredsCard';
 
 // فاتورة تجريبية للمعاينة الحية في تخصيص الشكل
 const DEMO_INVOICE = {
@@ -111,6 +113,7 @@ const PERMS = [
 
 export default function AdminPage() {
   const [s, setS] = useState(null);
+  const [srv, setSrv] = useState(false); // كلمات السر على السيرفر
   const [msg, setMsg] = useState('');
   const [stats, setStats] = useState({ today: 0, month: 0, count: 0 });
   const [phoneQr, setPhoneQr] = useState('');
@@ -164,6 +167,7 @@ export default function AdminPage() {
   }
 
   useEffect(() => {
+    setSrv(serverMode());
     setS(getSettings());
     reloadCashiers();
     const invoices = listInvoices();
@@ -224,7 +228,9 @@ export default function AdminPage() {
       </div>
 
       <div className="grid cols-2">
-        <div className="card">
+        {srv && <CredsCard s={s} setS={setS} />}
+        {!srv && (
+<div className="card">
           <h3>🔐 كلمات السر</h3>
           <div className="grid" style={{ gap: 10 }}>
             <label className="field">
@@ -245,6 +251,7 @@ export default function AdminPage() {
             </label>
           </div>
         </div>
+        )}
 
         <div className="card">
           <h3>🎛️ صلاحيات الكاشير</h3>
@@ -270,7 +277,8 @@ export default function AdminPage() {
           </div>
         </div>
 
-        <div className="card">
+        {!srv && (
+<div className="card">
           <h3>👥 كاشيرين بأسماء</h3>
           <p className="muted" style={{ marginBottom: 10, fontSize: 13 }}>الفاتورة بتتسجّل باسم الكاشير اللي عملها.</p>
           <table className="tbl" style={{ marginBottom: 10 }}>
@@ -302,6 +310,7 @@ export default function AdminPage() {
           </label>
           {cashierMsg && <p style={{ marginTop: 8 }}>{cashierMsg}</p>}
         </div>
+        )}
       </div>
 
       <div className="card" style={{ borderTop: '4px solid var(--accent)' }}>
@@ -483,7 +492,8 @@ export default function AdminPage() {
           )}
         </div>
 
-        <div className="card">
+        {!srv && (
+<div className="card">
           <h3>🛵 المندوبين وأكوادهم</h3>
           <p className="muted" style={{ fontSize: 13, marginBottom: 10 }}>
             كل مندوب بيدخل التطبيق بكوده، والطلب والتحصيل بيوصلوك باسمه.
@@ -519,6 +529,7 @@ export default function AdminPage() {
             ➕ مندوب جديد
           </button>
         </div>
+        )}
 
         <div className="card">
           <h3>🤖 تطبيق المندوب (أندرويد)</h3>

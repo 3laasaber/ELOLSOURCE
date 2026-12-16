@@ -19,7 +19,9 @@ import {
   countNewStoreOrders,
   compactPending,
   cloudHealth,
+  needsRelogin,
 } from '@/lib/db';
+import { checkPassword } from '@/lib/auth';
 import { fmtDate, fmtTime } from '@/lib/format';
 import { maybeSendDailyReport, maybeSendDebtReminders } from '@/lib/wa';
 import GlobalSearch from '@/components/GlobalSearch';
@@ -41,6 +43,8 @@ export default function Shell({ children }) {
   const [role, setRole] = useState('');
   const [locked, setLocked] = useState(false);
   const [lockPass, setLockPass] = useState('');
+  const [lockBusy, setLockBusy] = useState(false);
+  const [needLogin, setNeedLogin] = useState(false);
   const [lockErr, setLockErr] = useState('');
   const [printers, setPrinters] = useState([]);
   const [printerName, setPrinterName] = useState('');
@@ -238,6 +242,14 @@ export default function Shell({ children }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [bare]);
 
+  // الداتابيز مقفولة والجهاز ده من غير جلسة موظفين → المزامنة واقفة لحد ما يدخل تاني وهو أونلاين
+  useEffect(() => {
+    const on = () => setNeedLogin(needsRelogin());
+    on();
+    window.addEventListener('saqqa-need-login', on);
+    return () => window.removeEventListener('saqqa-need-login', on);
+  }, []);
+
   // مزامنة لحظية Realtime من Supabase — أي تعديل من جهاز تاني بيوصل فوراً
   // بتأخير بسيط (debounce) عشان لو جالنا كذا تعديل ورا بعض منعملش سحب متكرر يتقّل الجهاز
   useEffect(() => {
@@ -303,20 +315,18 @@ export default function Shell({ children }) {
   const s = getSettings();
   const visibleNav = NAV.filter((n) => canSee(n, role, s.perms));
 
-  function unlock(e) {
+  async function unlock(e) {
     e.preventDefault();
-    const st = getSettings();
-    const ok =
-      lockPass === st.adminPassword ||
-      (role === 'cashier' && lockPass === st.pin) ||
-      (role === 'accountant' && lockPass === st.accountantPassword) ||
-      (role === 'admin' && lockPass === st.adminPassword);
-    if (ok) {
+    if (lockBusy) return;
+    setLockBusy(true);
+    const r = await checkPassword(lockPass, role === 'admin' ? ['admin'] : ['admin', role]);
+    setLockBusy(false);
+    if (r.ok) {
       setLocked(false);
       setLockPass('');
       setLockErr('');
     } else {
-      setLockErr('كلمة السر غير صحيحة');
+      setLockErr(r.error || 'كلمة السر غير صحيحة');
       setLockPass('');
     }
   }
@@ -332,7 +342,7 @@ export default function Shell({ children }) {
             <form onSubmit={unlock}>
               <input type="password" autoFocus value={lockPass} onChange={(e) => setLockPass(e.target.value)} placeholder="••••" dir="ltr" />
               {lockErr && <p className="red-text" style={{ marginTop: 8 }}>{lockErr}</p>}
-              <button className="btn-accent" style={{ marginTop: 14, width: '100%', justifyContent: 'center' }}>فتح</button>
+              <button className="btn-accent" disabled={lockBusy} style={{ marginTop: 14, width: '100%', justifyContent: 'center' }}>{lockBusy ? '⏳' : 'فتح'}</button>
             </form>
           </div>
         </div>
@@ -438,7 +448,18 @@ export default function Shell({ children }) {
             </button>
           </div>
         </header>
-        {cloud && (() => {
+        {cloud && needLogin && (
+          <div className="sync-alert no-print">
+            <span>🔐 الجهاز ده محتاج يدخل تاني وهو متصل بالنت عشان يكمّل مزامنة — شغلك محفوظ على الجهاز ومش هيضيع.</span>
+            <button className="btn-sm" onClick={() => {
+              sessionStorage.removeItem('saqqa_authed');
+              sessionStorage.removeItem('saqqa_role');
+              sessionStorage.removeItem('saqqa_cashier_name');
+              router.replace('/login');
+            }}>🔑 دخول تاني</button>
+          </div>
+        )}
+        {cloud && !needLogin && (() => {
           // تنبيه واضح لو الجهاز ده بقاله كتير مارفعش شغله — بدل ما المشكلة تتكشف متأخر
           const now = Date.now();
           const oldAge = health.oldestPending ? now - new Date(health.oldestPending).getTime() : 0;

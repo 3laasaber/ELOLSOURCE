@@ -17,6 +17,7 @@ import {
 import { dangerBox } from '@/lib/ui';
 import { fmtDate } from '@/lib/format';
 import TwoFactorCard from '@/components/TwoFactorCard';
+import { serverMode } from '@/lib/auth';
 
 // أسماء الجداول بالعربي — بتظهر للمستخدم قبل الاسترجاع عشان يعرف الملف فيه إيه
 const LABELS = {
@@ -151,8 +152,10 @@ export default function SettingsPage() {
         <div className="card">
           <h3>⚙️ إعدادات النظام</h3>
           <div className="grid" style={{ gap: 10 }}>
-            <label className="field"><span>الرقم السري للدخول</span>
-              <input value={s.pin} onChange={(e) => set({ pin: e.target.value })} /></label>
+            {!serverMode() && (
+              <label className="field"><span>الرقم السري للدخول</span>
+                <input value={s.pin} onChange={(e) => set({ pin: e.target.value })} /></label>
+            )}
             <label className="field"><span>بداية ترقيم الفواتير</span>
               <input type="number" value={s.invoiceStart} onChange={(e) => set({ invoiceStart: Number(e.target.value) || 1 })} /></label>
             <label className="field"><span>حد تنبيه نقص المخزون</span>
