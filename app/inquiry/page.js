@@ -28,7 +28,7 @@ import { num, fmtDate, fmtTime } from '@/lib/format';
 import BarcodeScanner from '@/components/BarcodeScanner';
 import ImageZoom from '@/components/ImageZoom';
 
-const ROLE_HOME = { admin: '/', cashier: '/pos', accountant: '/accountant' };
+const ROLE_HOME = { admin: '/', cashier: '/', accountant: '/' };
 // توحيد النص للبحث: بيشيل المسافات والنجمة عشان "6 1" أو "61" يلاقوا "6*1"
 const normSearch = (s) => String(s || '').replace(/[\s*]/g, '');
 

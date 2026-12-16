@@ -283,16 +283,17 @@ export default function PurchasesPage() {
         <div className="card">
           <h3>🏭 مديونياتنا للموردين</h3>
           <table className="tbl">
-            <thead><tr><th>المورد</th><th>الهاتف</th><th>عليك له</th></tr></thead>
+            <thead><tr><th>المورد</th><th>الهاتف</th><th>عليك له</th><th></th></tr></thead>
             <tbody>
               {supplierDebts.map((s) => (
                 <tr key={s.id}>
                   <td><b>{s.name}</b></td>
                   <td dir="ltr">{s.phone || '—'}</td>
                   <td><span className="badge red">{num(s.debt, ar)} {settings.currency}</span></td>
+                  <td><a className="btn btn-sm btn-accent" href={`/supplier?name=${encodeURIComponent(s.name)}`}>💸 ادفع / كشف</a></td>
                 </tr>
               ))}
-              {!supplierDebts.length && <tr><td colSpan={3} className="muted">مفيش مديونيات لموردين ✅</td></tr>}
+              {!supplierDebts.length && <tr><td colSpan={4} className="muted">مفيش مديونيات لموردين ✅</td></tr>}
             </tbody>
           </table>
         </div>

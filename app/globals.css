@@ -1111,19 +1111,24 @@ html[data-theme='dark'] .keys-tbl kbd { background: #2a323d; border-color: #454f
 
 /* عناوين أقسام القايمة الجانبية */
 .nav-group {
+  /* رأس القسم زرار بيفتح ويقفل — زي البرامج المكتبية */
+  width: calc(100% - 20px);
+  margin: 6px 10px 0;
   display: flex; align-items: center; gap: 8px;
-  color: var(--accent);
-  font-size: 12px; font-weight: 900; letter-spacing: .3px;
-  padding: 5px 18px;
-  margin-top: 9px;
-  background: rgba(0,0,0,.22);
-  border-right: 3px solid var(--accent);
+  background: rgba(255,255,255,.07);
+  border: 1px solid rgba(255,255,255,.12);
+  border-radius: 9px;
+  color: #e8eef5;
+  font-size: 14px; font-weight: 800;
+  padding: 9px 14px;
+  text-align: right;
+  cursor: pointer;
 }
-/* خط خفيف بعد اسم القسم يمد لآخر القايمة */
-.nav-group::after {
-  content: ''; flex: 1; height: 1px; background: rgba(242,106,27,.35);
-}
-.sidebar nav > div:first-child .nav-group { margin-top: 4px; }
+.nav-group:hover { background: rgba(255,255,255,.12); }
+.nav-group.open { background: rgba(242,106,27,.22); border-color: rgba(242,106,27,.55); color: #fff; }
+.nav-caret { margin-right: auto; font-size: 12px; opacity: .8; }
+.sidebar nav a.nav-home { margin-bottom: 2px; font-weight: 800; }
+html[data-theme='dark'] .nav-group { background: rgba(255,255,255,.05); }
 
 /* بادج النواقص في القايمة الجانبية */
 .sidebar nav a { justify-content: space-between; }
@@ -1422,3 +1427,55 @@ input, select, textarea { transition: border-color .15s, box-shadow .15s; }
   margin-right: auto;
 }
 .zoom-wa + .zoom-add { margin-right: 8px; }
+
+/* ============ الرئيسية: مربعات كبيرة زي البرامج المكتبية ============ */
+.home { max-width: 1200px; }
+.home-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px; margin-bottom: 18px; }
+.hs {
+  background: var(--card); border: 1px solid var(--line); border-radius: 12px;
+  padding: 10px 14px; display: flex; flex-direction: column; gap: 2px;
+}
+.hs span { color: var(--muted); font-size: 12px; font-weight: 700; }
+.hs b { font-size: 19px; color: var(--brand); }
+.hs small { color: var(--muted); font-size: 11px; }
+.hs-wa { background: var(--green); border-color: var(--green); align-items: center; justify-content: center; text-align: center; }
+.hs-wa span, .hs-wa b, .hs-wa small { color: #fff; }
+
+.tile-group { margin-bottom: 16px; }
+.tile-group h4 {
+  color: var(--brand); font-size: 14px; font-weight: 900; margin: 0 4px 8px;
+  display: flex; align-items: center; gap: 10px;
+}
+.tile-group h4::after { content: ''; flex: 1; height: 1px; background: var(--line); }
+.tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(132px, 1fr)); gap: 12px; }
+.tile {
+  position: relative;
+  background: var(--card); border: 1px solid var(--line); border-radius: 16px;
+  min-height: 118px; padding: 14px 8px;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px;
+  text-align: center;
+  box-shadow: 0 1px 2px rgba(20,41,66,.05), 0 4px 14px rgba(20,41,66,.06);
+  transition: transform .12s ease, box-shadow .12s ease, border-color .12s ease;
+}
+.tile:hover { transform: translateY(-2px); border-color: var(--accent); box-shadow: 0 8px 22px rgba(242,106,27,.18); }
+.tile:active { transform: translateY(0); }
+.tile-ico { font-size: 42px; line-height: 1; }
+.tile-lbl { font-size: 14px; font-weight: 800; color: var(--text); }
+.tile-badge {
+  position: absolute; top: 8px; left: 8px;
+  background: var(--red); color: #fff; border-radius: 20px;
+  font-size: 11px; font-weight: 800; padding: 1px 8px;
+}
+@media (max-width: 600px) {
+  .tiles { grid-template-columns: repeat(3, 1fr); gap: 8px; }
+  .tile { min-height: 96px; padding: 10px 4px; gap: 6px; border-radius: 12px; }
+  .tile-ico { font-size: 32px; }
+  .tile-lbl { font-size: 12px; }
+}
+@media (max-width: 600px) {
+  .home-stats { grid-template-columns: repeat(2, 1fr); gap: 8px; margin-bottom: 12px; }
+  .hs { padding: 7px 10px; gap: 0; }
+  .hs b { font-size: 15px; }
+  .hs small { display: none; }
+  .hs-wa { grid-column: 1 / -1; flex-direction: row; gap: 8px; padding: 8px; }
+}

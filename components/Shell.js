@@ -21,61 +21,12 @@ import {
 import { fmtDate } from '@/lib/format';
 import { maybeSendDailyReport, maybeSendDebtReminders } from '@/lib/wa';
 import GlobalSearch from '@/components/GlobalSearch';
+import { NAV, NAV_GROUPS, HOME, canSee } from '@/lib/nav';
 
-// roles: مين يشوف الصفحة — perm: صلاحية بتسمح للكاشير لو الأدمن فعّلها
-// group: القسم في القايمة الجانبية (عشان الـ27 صفحة تبقى مرتبة مش كومة واحدة)
-const NAV = [
-  // — البيع اليومي —
-  { href: '/pos', label: '🧾 فاتورة بيع', title: 'فاتورة بيع', roles: ['admin', 'cashier'], group: 'الشغل اليومي' },
-  { href: '/payments', label: '💵 سند قبض', title: 'سند قبض', roles: ['admin', 'cashier', 'accountant'], group: 'الشغل اليومي' },
-  { href: '/returns', label: '↩️ مرتجع بيع', title: 'مرتجع بيع', roles: ['admin', 'cashier'], group: 'الشغل اليومي' },
-  { href: '/expenses', label: '💸 المصاريف', title: 'المصاريف اليومية', roles: ['admin', 'cashier', 'accountant'], group: 'الشغل اليومي' },
-  { href: '/dayclose', label: '🧮 إقفال يومية', title: 'إقفال يومية والخزنة', roles: ['admin', 'cashier', 'accountant'], group: 'الشغل اليومي' },
-  { href: '/store-orders', label: '📥 طلبات الفواتير', title: 'طلبات الفواتير من المندوبين والتجار', roles: ['admin', 'cashier', 'accountant'], group: 'الشغل اليومي' },
-
-  // — المخزون —
-  { href: '/products', label: '📦 الأصناف والمخزون', title: 'الأصناف والمخزون', roles: ['admin', 'cashier'], group: 'المخزون' },
-  { href: '/lowstock', label: '📉 النواقص', title: 'النواقص', roles: ['admin', 'cashier', 'accountant'], group: 'المخزون' },
-  { href: '/item', label: '🔎 تاريخ حركة صنف', title: 'مين اشترى الصنف ده وإمتى وبكام', roles: ['admin', 'cashier', 'accountant'], group: 'المخزون' },
-  { href: '/purchases', label: '📥 المشتريات والموردين', title: 'المشتريات والموردين', roles: ['admin', 'accountant'], group: 'المخزون' },
-  { href: '/order', label: '📋 طلب بضاعة', title: 'طلب بضاعة من مورد', roles: ['admin', 'accountant'], group: 'المخزون' },
-  { href: '/stocktake', label: '📋 جرد المخزون', title: 'جرد المخزون', roles: ['admin', 'cashier'], group: 'المخزون' },
-  { href: '/barcodes', label: '🏷️ استيكر باركود', title: 'استيكر باركود', roles: ['admin', 'cashier'], group: 'المخزون' },
-
-  // — العملاء —
-  { href: '/customers', label: '👥 العملاء', title: 'العملاء', roles: ['admin', 'cashier'], group: 'العملاء' },
-  { href: '/debts', label: '📕 متابعة الآجل', title: 'متابعة الآجل والمديونيات', roles: ['admin', 'accountant'], group: 'العملاء' },
-  { href: '/reps', label: '🛵 تحصيل المندوبين', title: 'تحصيل المندوبين', roles: ['admin', 'accountant'], group: 'العملاء' },
-  { href: '/statement', label: '📄 كشف حساب', title: 'كشف حساب عميل', roles: ['admin', 'cashier', 'accountant'], group: 'العملاء' },
-  { href: '/quotes', label: '📝 عروض أسعار', title: 'عروض أسعار للعملاء', roles: ['admin', 'cashier', 'accountant'], group: 'العملاء' },
-  { href: '/invoices', label: '📁 الفواتير', title: 'الفواتير', roles: ['admin', 'cashier', 'accountant'], group: 'العملاء' },
-
-  // — التقارير —
-  { href: '/', label: '📊 لوحة التحكم', title: 'لوحة التحكم', roles: ['admin', 'accountant'], group: 'التقارير' },
-  { href: '/insights', label: '🧠 مركز الذكاء', title: 'نصايح تزوّد مكسبك', roles: ['admin', 'accountant'], group: 'التقارير' },
-  { href: '/reports', label: '📈 التقارير', title: 'التقارير', roles: ['admin', 'accountant'], perm: 'cashierReports', group: 'التقارير' },
-  { href: '/pnl', label: '📗 أرباح وخسائر', title: 'كشف الأرباح والخسائر الشهري', roles: ['admin', 'accountant'], group: 'التقارير' },
-  { href: '/accountant', label: '🧮 لوحة المحاسب', title: 'برنامج المحاسب', roles: ['admin', 'accountant'], group: 'التقارير' },
-  { href: '/review', label: '🚩 طلبات المراجعة', title: 'مستندات المحاسب شاكك فيها', roles: ['admin', 'accountant'], group: 'التقارير' },
-  { href: '/pricelist', label: '📃 قائمة أسعار', title: 'قائمة أسعار الجملة للطباعة والواتساب', roles: ['admin', 'accountant'], group: 'التقارير' },
-
-  // — أدوات —
-  { href: '/inquiry', label: '📱 استعلام أسعار', title: 'استعلام أسعار', roles: ['admin', 'cashier', 'accountant'], group: 'إعدادات وأدوات' },
-  { href: '/whatsapp', label: '💬 واتساب', title: 'واتساب', roles: ['admin'], perm: 'cashierWhatsapp', group: 'إعدادات وأدوات' },
-  { href: '/audit', label: '📜 سجل العمليات', title: 'سجل العمليات', roles: ['admin', 'accountant'], group: 'إعدادات وأدوات' },
-  { href: '/settings', label: '⚙️ الإعدادات', title: 'الإعدادات', roles: ['admin'], group: 'إعدادات وأدوات' },
-  { href: '/admin', label: '👑 لوحة الأدمن', title: 'لوحة الأدمن', roles: ['admin'], group: 'إعدادات وأدوات' },
-];
-const NAV_GROUPS = ['الشغل اليومي', 'المخزون', 'العملاء', 'التقارير', 'إعدادات وأدوات'];
-
-const ROLE_HOME = { admin: '/', cashier: '/pos', accountant: '/accountant' };
+// الكل بيبدأ من الرئيسية (مربعات) — فاتورة البيع أول مربع
+const ROLE_HOME = { admin: '/', cashier: '/', accountant: '/' };
 const ROLE_LABEL = { admin: '👑 أدمن — نظام الكاشير', cashier: '💼 كاشير — نظام الكاشير', accountant: '🧮 برنامج المحاسب' };
 
-function canSee(item, role, perms) {
-  if (item.roles.includes(role)) return true;
-  if (role === 'cashier' && item.perm && perms?.[item.perm]) return true;
-  return false;
-}
 
 export default function Shell({ children }) {
   const pathname = usePathname();
@@ -91,6 +42,7 @@ export default function Shell({ children }) {
   const [invQ, setInvQ] = useState(''); // بحث سريع برقم الفاتورة
   const [lowCount, setLowCount] = useState(0); // عدد الأصناف الناقصة (بادج القايمة)
   const [reviewCount, setReviewCount] = useState(0); // مستندات محتاجة مراجعة
+  const [openGroups, setOpenGroups] = useState([]); // أقسام القايمة اللي المستخدم فتحها
   const [menuOpen, setMenuOpen] = useState(false); // درج القايمة على الموبايل
   const [dark, setDark] = useState(false); // الوضع الليلي
   const [storeNew, setStoreNew] = useState(0); // عدد طلبات المتجر الجديدة (بادج + صوت)
@@ -132,6 +84,18 @@ export default function Shell({ children }) {
     }
     setReady(true);
   }, [pathname, bare, router]);
+
+  // الأقسام المفتوحة بتتفتكر على الجهاز
+  useEffect(() => {
+    try { setOpenGroups(JSON.parse(localStorage.getItem('saqqa_nav_open') || '[]')); } catch {}
+  }, []);
+  function toggleGroup(g) {
+    setOpenGroups((prev) => {
+      const next = prev.includes(g) ? prev.filter((x) => x !== g) : [...prev, g];
+      try { localStorage.setItem('saqqa_nav_open', JSON.stringify(next)); } catch {}
+      return next;
+    });
+  }
 
   // بادج المراجعة بيتحدّث فوراً لما علامة تتفتح أو تتقفل
   useEffect(() => {
@@ -292,7 +256,7 @@ export default function Shell({ children }) {
   if (bare) return <>{children}</>;
   if (!ready) return null;
 
-  const current = NAV.find((n) => n.href === pathname);
+  const current = pathname === '/' ? HOME : NAV.find((n) => n.href === pathname);
   const s = getSettings();
   const visibleNav = NAV.filter((n) => canSee(n, role, s.perms));
 
@@ -348,15 +312,28 @@ export default function Shell({ children }) {
           </div>
         </div>
         <nav>
+          <Link href="/" className={`nav-home ${pathname === '/' ? 'active' : ''}`} onClick={() => setMenuOpen(false)}>
+            <span>🏠 الرئيسية</span>
+          </Link>
           {NAV_GROUPS.map((g) => {
             const items = visibleNav.filter((n) => n.group === g);
             if (!items.length) return null;
+            // القسم اللي فيه الصفحة الحالية بيفضل مفتوح — والباقي مقفول زي البرامج المكتبية
+            const here = items.some((n) => n.href === pathname);
+            const isOpen = here || openGroups.includes(g);
+            const badge = items.reduce((n, it) =>
+              n + (it.href === '/review' ? reviewCount : 0) + (it.href === '/lowstock' ? lowCount : 0)
+                + (it.href === '/store-orders' ? storeNew : 0), 0);
             return (
               <div key={g}>
-                <div className="nav-group">{g}</div>
-                {items.map((n) => (
+                <button type="button" className={`nav-group ${isOpen ? 'open' : ''}`} onClick={() => toggleGroup(g)}>
+                  <span>{g}</span>
+                  {!isOpen && badge > 0 && <span className="nav-badge">{badge}</span>}
+                  <span className="nav-caret">{isOpen ? '▾' : '◂'}</span>
+                </button>
+                {isOpen && items.map((n) => (
                   <Link key={n.href} href={n.href} className={pathname === n.href ? 'active' : ''} onClick={() => setMenuOpen(false)}>
-                    <span>{n.label}</span>
+                    <span>{n.icon} {n.label}</span>
                     {n.href === '/review' && reviewCount > 0 && (
                       <span className="nav-badge">{reviewCount}</span>
                     )}

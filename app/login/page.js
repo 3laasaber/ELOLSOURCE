@@ -3,7 +3,7 @@ import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { resolveLogin } from '@/lib/db';
 
-const ROLE_HOME = { admin: '/', accountant: '/accountant', cashier: '/pos' };
+const ROLE_HOME = { admin: '/', accountant: '/', cashier: '/' };
 
 export default function LoginPage() {
   const router = useRouter();
