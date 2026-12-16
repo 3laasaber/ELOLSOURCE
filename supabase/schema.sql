@@ -139,15 +139,35 @@ drop policy if exists "allow all quotes" on quotes;
 create policy "allow all quotes" on quotes for all using (true) with check (true);
 
 -- المزامنة اللحظية (Realtime): أي تعديل من جهاز بيوصل لباقي الأجهزة فوراً
-alter publication supabase_realtime add table products;
-alter publication supabase_realtime add table customers;
-alter publication supabase_realtime add table invoices;
-alter publication supabase_realtime add table payments;
-alter publication supabase_realtime add table expenses;
-alter publication supabase_realtime add table suppliers;
-alter publication supabase_realtime add table purchases;
-alter publication supabase_realtime add table stocktakes;
-alter publication supabase_realtime add table daycloses;
-alter publication supabase_realtime add table settings;
-alter publication supabase_realtime add table store_orders;
-alter publication supabase_realtime add table quotes;
+-- (الجدول اللي متضاف قبل كده بيتعدّى بدل ما يوقف باقي الكود — عشان الملف يتشغل أكتر من مرة بأمان)
+do $$
+declare t text;
+begin
+  foreach t in array array['products','customers','invoices','payments','expenses','suppliers','purchases',
+                           'stocktakes','daycloses','settings','store_orders','quotes'] loop
+    begin
+      execute format('alter publication supabase_realtime add table %I', t);
+    exception when duplicate_object then null;
+    end;
+  end loop;
+end $$;
+
+-- سرعة السيرفر: كل جهاز بيسأل "إيه اللي اتغير من آخر مرة؟" — من غير فهرس على updated_at
+-- السؤال ده كان بيقرا الجدول كله ويرتبه كل مرة.
+-- ووقت التعديل بقى بيتحط من السيرفر نفسه، فجهاز ساعته غلط مايخليش الأجهزة التانية تفوّت تعديلاته.
+create or replace function saqqa_touch() returns trigger language plpgsql as $$
+begin
+  new.updated_at := now();
+  return new;
+end $$;
+
+do $$
+declare t text;
+begin
+  foreach t in array array['products','customers','invoices','payments','expenses','suppliers','purchases',
+                           'stocktakes','daycloses','audit','settings','store_orders','quotes'] loop
+    execute format('create index if not exists %I on %I (updated_at, id)', t || '_updated_at_idx', t);
+    execute format('drop trigger if exists saqqa_touch on %I', t);
+    execute format('create trigger saqqa_touch before insert or update on %I for each row execute function saqqa_touch()', t);
+  end loop;
+end $$;

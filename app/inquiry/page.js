@@ -1,32 +1,33 @@
 'use client';
 // استعلام الأسعار من الموبايل (آيفون/أندرويد) — محمي بكلمة سر خاصة
 // بياخد أسعاره ومنتجاته من نفس صفحة الأصناف والمخزون (محلي + سحابة)
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import {
   listProducts,
   getSettings,
-  fetchProductsCloud,
   fetchSettingsCloud,
   cloudEnabled,
-  seedIfEmpty,
   cloudConfigFromHash,
   getRole,
-  saveProductsLocal,
   pricesSyncedAt,
   listCustomers,
   sendRepOrder,
   sendRepCollection,
   flushRepOrders,
   listPendingRepOrders,
-  fetchCustomersCloud,
-  saveCustomersLocal,
+  syncPull,
+  listPublicProducts,
+  listPublicCustomers,
+  syncPublicProducts,
+  syncPublicCustomers,
   fetchCustomerAccountCloud,
   customerAccountLocal,
 } from '@/lib/db';
 import { num, fmtDate, fmtTime } from '@/lib/format';
 import BarcodeScanner from '@/components/BarcodeScanner';
 import ImageZoom from '@/components/ImageZoom';
+import { useLazyImages } from '@/lib/useLazyImages';
 
 const ROLE_HOME = { admin: '/', cashier: '/', accountant: '/' };
 // توحيد النص للبحث: بيشيل المسافات والنجمة عشان "6 1" أو "61" يلاقوا "6*1"
@@ -48,6 +49,7 @@ export default function InquiryPage() {
   const [online, setOnline] = useState(true);
   const [syncedAt, setSyncedAt] = useState(null); // آخر تحديث للأسعار
   const [refreshing, setRefreshing] = useState(false);
+  const staffRef = useRef(false); // جهاز موظف (عنده البيانات كاملة) ولا موبايل مندوب
   // ===== أخذ الطلبات: العميل + السلة =====
   const [customers, setCustomers] = useState([]);
   const [cust, setCust] = useState(null);      // { name, phone, priceType }
@@ -76,12 +78,22 @@ export default function InquiryPage() {
     let alive = true;
     (async () => {
       cloudConfigFromHash(); // مسح QR الأدمن بيظبط الموبايل على السحابة تلقائياً
-      try { await seedIfEmpty(); } catch {}
       // نعرض المحلي فوراً (مفيش انتظار) — والعميل يقدر يبحث على طول
       if (!alive) return;
+      const staff = sessionStorage.getItem('saqqa_authed') === '1';
+      staffRef.current = staff;
       setSettings(getSettings());
-      setProducts(listProducts());
-      setCustomers(listCustomers());
+      if (staff) {
+        // جهاز المحل: عنده الأصناف والعملاء كاملين — مانسحبش نسخة خفيفة فوقهم
+        setProducts(listProducts());
+        setCustomers(listCustomers());
+      } else {
+        // موبايل المندوب: النسخة الخفيفة (ولو لسه فاضية، اللي اتخزن من النسخة القديمة)
+        const pp = listPublicProducts();
+        const pc = listPublicCustomers();
+        setProducts(pp.length ? pp : listProducts());
+        setCustomers(pc.length ? pc : listCustomers());
+      }
       setPending(listPendingRepOrders().length);
       setRepName(sessionStorage.getItem('saqqa_rep_name') || '');
       try { setFav(JSON.parse(localStorage.getItem('saqqa_rep_fav') || '[]')); } catch {}
@@ -199,17 +211,23 @@ export default function InquiryPage() {
   async function pullPrices(alive = true) {
     setRefreshing(true);
     try {
-      const [st, list] = await Promise.all([fetchSettingsCloud(), fetchProductsCloud()]);
-      if (!alive) return;
-      if (st) setSettings((prev) => ({ ...prev, ...st }));
-      if (list && list.length) {
-        setProducts(list);
-        saveProductsLocal(list);
-        setSyncedAt(pricesSyncedAt());
+      if (staffRef.current) {
+        // جهاز المحل: نفس المزامنة التزايدية بتاعة البرنامج (اللي اتغير بس)
+        await syncPull(['products', 'customers', 'settings']);
+        if (!alive) return;
+        setProducts(listProducts());
+        setCustomers(listCustomers());
+        setSettings(getSettings());
+        localStorage.setItem('saqqa_prices_synced_at', new Date().toISOString());
+      } else {
+        // موبايل المندوب: اللي اتغير من آخر مرة بس، من غير صور ولا سعر شراء
+        const [st, list, cl] = await Promise.all([fetchSettingsCloud(), syncPublicProducts(), syncPublicCustomers()]);
+        if (!alive) return;
+        if (st) setSettings((prev) => ({ ...prev, ...st }));
+        if (list && list.length) setProducts(list);
+        if (cl && cl.length) setCustomers(cl);
       }
-      // العملاء كمان — من غيرهم المندوب مش هيلاقي مين يختار
-      const cl = await fetchCustomersCloud();
-      if (alive && cl && cl.length) { setCustomers(cl); saveCustomersLocal(cl); }
+      setSyncedAt(pricesSyncedAt());
     } catch {}
     if (alive) setRefreshing(false);
   }
@@ -228,6 +246,8 @@ export default function InquiryPage() {
   }, [q, products]);
   const favFiltered = favOnly ? allFiltered.filter((p) => fav.includes(String(p.code))) : allFiltered;
   const filtered = favFiltered.slice(0, showCount);
+  // الصور بتتجاب للي ظاهر بس (والصنف المفتوح) — مش مع كل الأصناف
+  const imgOf = useLazyImages(zoom ? [...filtered, zoom] : filtered);
 
   if (loading) return <p style={{ padding: 40, textAlign: 'center' }}>جاري التحميل...</p>;
 
@@ -260,8 +280,8 @@ export default function InquiryPage() {
   async function shareProduct(p) {
     const txt = `${p.name}\nكود ${p.code}\nالسعر: ${num(priceOf(p), ar)} ${settings.currency}\n${settings.companyName}`;
     try {
-      if (p.image && navigator.canShare) {
-        const blob = await (await fetch(p.image)).blob();
+      if (imgOf(p) && navigator.canShare) {
+        const blob = await (await fetch(imgOf(p))).blob();
         const file = new File([blob], `${p.code}.png`, { type: blob.type || 'image/png' });
         if (navigator.canShare({ files: [file] })) {
           await navigator.share({ files: [file], text: txt });
@@ -423,8 +443,8 @@ export default function InquiryPage() {
         {filtered.map((p) => (
           <div className="inquiry-item" key={p.id} onClick={() => setZoom(p)} role="button" tabIndex={0}>
             <div style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
-              {p.image
-                ? <img src={p.image} alt="" className="thumb" style={{ width: 46, height: 46 }} />
+              {imgOf(p)
+                ? <img src={imgOf(p)} alt="" className="thumb" style={{ width: 46, height: 46 }} loading="lazy" />
                 : <span className="i-nophoto">📷</span>}
               <div>
                 <div className="i-name">{p.name}</div>
@@ -652,7 +672,7 @@ export default function InquiryPage() {
       )}
 
       {zoom && (
-        <ImageZoom src={zoom.image} alt={zoom.name} onClose={() => setZoom(null)}>
+        <ImageZoom src={imgOf(zoom)} alt={zoom.name} onClose={() => setZoom(null)}>
           <div className="zoom-info">
             <b>{zoom.name}</b>
             <div className="zoom-meta">

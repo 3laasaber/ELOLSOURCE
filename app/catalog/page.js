@@ -4,12 +4,13 @@ import { useEffect, useMemo, useState } from 'react';
 import {
   listProducts,
   getSettings,
-  fetchProductsCloud,
   fetchSettingsCloud,
+  listPublicProducts,
+  syncPublicProducts,
   cloudEnabled,
   cloudConfigFromHash,
-  seedIfEmpty,
 } from '@/lib/db';
+import { useLazyImages } from '@/lib/useLazyImages';
 import { num, normalizePhone } from '@/lib/format';
 
 export default function CatalogPage() {
@@ -22,15 +23,16 @@ export default function CatalogPage() {
   useEffect(() => {
     (async () => {
       cloudConfigFromHash();
-      await seedIfEmpty();
-      let s = null;
-      let list = null;
-      if (cloudEnabled()) {
-        s = await fetchSettingsCloud();
-        list = await fetchProductsCloud();
-      }
+      // اللي متخزن من الزيارة اللي فاتت بيظهر على طول — والتحديث بيتسحب ورا الكواليس
+      const cached = listPublicProducts();
+      setSettings(getSettings());
+      if (cached.length) { setProducts(cached.filter((p) => !p.hidden)); setLoading(false); }
+      let s = null, list = null;
+      if (cloudEnabled()) [s, list] = await Promise.all([fetchSettingsCloud(), syncPublicProducts()]);
       setSettings({ ...getSettings(), ...(s || {}) });
-      setProducts((list && list.length ? list : listProducts()).filter((p) => !p.hidden));
+      // مفيش سحابة ولا كاش؟ جهاز المحل نفسه عنده الأصناف كاملة
+      const use = (list && list.length) ? list : cached.length ? cached : listProducts();
+      setProducts(use.filter((p) => !p.hidden));
       setLoading(false);
     })();
   }, []);
@@ -41,6 +43,7 @@ export default function CatalogPage() {
     return products.filter((p) => p.name.includes(q.trim()) || String(p.code).includes(q.trim()));
   }, [q, products]);
   const filtered = allFiltered.slice(0, showCount);
+  const imgOf = useLazyImages(filtered);
 
   if (loading) return <p style={{ padding: 40, textAlign: 'center' }}>جاري التحميل...</p>;
 
@@ -80,8 +83,8 @@ export default function CatalogPage() {
             const qty = cart[String(p.code)] || 0;
             return (
               <div className="catalog-item" key={p.id}>
-                {p.image
-                  ? <img src={p.image} alt={p.name} className="cat-img" />
+                {imgOf(p)
+                  ? <img src={imgOf(p)} alt={p.name} className="cat-img" loading="lazy" />
                   : <div className="cat-img cat-noimg">🧺</div>}
                 <div className="cat-name">{p.name}</div>
                 <div className="cat-price">{num(p.price, ar)} <small>{settings.currency}</small></div>

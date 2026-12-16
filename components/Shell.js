@@ -16,14 +16,19 @@ import {
   getSupabase,
   runDailyBackup,
   ensureFullPush,
-  fetchStoreOrders,
+  countNewStoreOrders,
+  compactPending,
+  cloudHealth,
 } from '@/lib/db';
-import { fmtDate } from '@/lib/format';
+import { fmtDate, fmtTime } from '@/lib/format';
 import { maybeSendDailyReport, maybeSendDebtReminders } from '@/lib/wa';
 import GlobalSearch from '@/components/GlobalSearch';
 import { NAV, NAV_GROUPS, HOME, canSee } from '@/lib/nav';
 
 // الكل بيبدأ من الرئيسية (مربعات) — فاتورة البيع أول مربع
+// حالة التشغيل بتفضل طول ما التاب مفتوح (مش بتتصفّر مع التنقل بين الصفحات)
+const _boot = { done: false, lastPull: 0 };
+
 const ROLE_HOME = { admin: '/', cashier: '/', accountant: '/' };
 const ROLE_LABEL = { admin: '👑 أدمن — نظام الكاشير', cashier: '💼 كاشير — نظام الكاشير', accountant: '🧮 برنامج المحاسب' };
 
@@ -47,6 +52,8 @@ export default function Shell({ children }) {
   const [dark, setDark] = useState(false); // الوضع الليلي
   const [storeNew, setStoreNew] = useState(0); // عدد طلبات المتجر الجديدة (بادج + صوت)
   const prevStoreNew = useRef(-1);
+  const realtimeOk = useRef(false); // الـRealtime شغال؟ لو آه نقلل السحب الاحتياطي
+  const [health, setHealth] = useState({ failing: false, lastOk: null, pending: 0 });
   const lastBeat = useRef(Date.now());
 
   const bare =
@@ -84,6 +91,14 @@ export default function Shell({ children }) {
     }
     setReady(true);
   }, [pathname, bare, router]);
+
+  // حالة السحابة الحقيقية تحت القايمة — بتتحدّث كل ٢٠ ثانية (قراية من الجهاز بس)
+  useEffect(() => {
+    const tick = () => setHealth(cloudHealth());
+    tick();
+    const t = setInterval(tick, 20000);
+    return () => clearInterval(t);
+  }, []);
 
   // الأقسام المفتوحة بتتفتكر على الجهاز
   useEffect(() => {
@@ -139,13 +154,11 @@ export default function Shell({ children }) {
   // متابعة طلبات المتجر الجديدة: بادج + صوت لما يجي طلب جديد
   async function refreshStoreOrders() {
     if (!cloudEnabled()) return;
-    try {
-      const orders = await fetchStoreOrders();
-      const nw = orders.filter((o) => !o.status || o.status === 'جديد').length;
-      setStoreNew(nw);
-      if (prevStoreNew.current >= 0 && nw > prevStoreNew.current) orderBeep(); // طلب جديد وصل
-      prevStoreNew.current = nw;
-    } catch {}
+    const nw = await countNewStoreOrders();
+    if (nw === null) return;
+    setStoreNew(nw);
+    if (prevStoreNew.current >= 0 && nw > prevStoreNew.current) orderBeep(); // طلب جديد وصل
+    prevStoreNew.current = nw;
   }
 
   // الـ service worker لازم يتسجّل على كل الصفحات — بما فيها صفحة استعلام
@@ -154,26 +167,45 @@ export default function Shell({ children }) {
     if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
   }, []);
 
-  // التهيئة الثقيلة (تحميل الأصناف + المزامنة) مرة واحدة بس عند فتح البرنامج — مش مع كل تنقل
+  // التهيئة الثقيلة (تحميل الأصناف + المزامنة) — بتشتغل أول ما المستخدم يبقى جوه البرنامج.
+  // قبل كده كانت بتشتغل بس لو البرنامج اتفتح على صفحة جوه مباشرة: الطريق العادي
+  // (صفحة الدخول ← دخول) كان بيعدّيها، فالجهاز ماكانش بيسحب ولا بيرفع في الخلفية خالص.
   useEffect(() => {
     if (bare) return;
-    (async () => {
-      await seedIfEmpty();
-      syncPull();
-      ensureFullPush();
-    })();
-    runDailyBackup();
+    if (!_boot.done) {
+      _boot.done = true;
+      compactPending();
+      (async () => {
+        await seedIfEmpty();
+        ensureFullPush();
+      })();
+      runDailyBackup();
+    }
+    // رجوع من صفحة طباعة بعد كل بيعة مايعملش سحب كامل — مرة كل دقيقتين بالكتير
+    if (Date.now() - _boot.lastPull > 2 * 60000) { _boot.lastPull = Date.now(); syncPull(); }
     refreshStoreOrders();
+    // المزامنة الأساسية هي Realtime. ده احتياطي بس — وكان بيسحب ١٢ جدول كل دقيقة ونص
+    // من كل جهاز حتى لو مفيش أي تغيير، وده من أكتر الحاجات اللي كانت بتضغط السيرفر.
+    let lastOrders = Date.now();
     const t = setInterval(() => {
-      flushPending();
-      syncPull(); // مزامنة دورية احتياطية (الأساسي هو Realtime)
+      flushPending(); // بيرجع على طول لو مفيش حاجة مستنية
       maybeSendDailyReport();
       maybeSendDebtReminders();
-      refreshStoreOrders();
-    }, 90000);
-    return () => clearInterval(t);
+      if (document.visibilityState !== 'visible') return; // الشاشة مقفولة؟ مفيش طلبات
+      const every = realtimeOk.current ? 15 * 60000 : 5 * 60000;
+      if (Date.now() - _boot.lastPull > every) { _boot.lastPull = Date.now(); syncPull(); }
+      if (Date.now() - lastOrders > 5 * 60000) { lastOrders = Date.now(); refreshStoreOrders(); }
+    }, 60000);
+    // رجعت للبرنامج بعد غياب؟ نسحب مرة واحدة
+    const onVis = () => {
+      if (document.visibilityState === 'visible' && Date.now() - _boot.lastPull > 2 * 60000) {
+        _boot.lastPull = Date.now(); syncPull();
+      }
+    };
+    document.addEventListener('visibilitychange', onVis);
+    return () => { clearInterval(t); document.removeEventListener('visibilitychange', onVis); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [bare]);
 
   // تحديث تلقائي: كل ما ننزل نسخة جديدة البرنامج بياخدها لوحده من غير ريفريش يدوي
   // (بيتأجل لو المستخدم في نص فاتورة عشان شغله ميتقطعش)
@@ -211,16 +243,26 @@ export default function Shell({ children }) {
     const sb = getSupabase();
     if (!sb || bare) return;
     let timer = null;
+    const changed = new Set();
     const ch = sb
       .channel('saqqa-realtime')
       .on('postgres_changes', { event: '*', schema: 'public' }, (payload) => {
+        const t = payload?.table;
+        if (!t || t === 'audit') return; // سجل العمليات مش محتاج يتسحب لحظياً
+        if (t === 'store_orders') { refreshStoreOrders(); return; } // طلب جديد → بادج + صوت فوراً
+        // بنسحب الجدول اللي اتغير بس (كان بيسحب الـ١٢ جدول مع كل تغيير)
+        changed.add(t);
         clearTimeout(timer);
-        timer = setTimeout(() => syncPull(), 4000);
-        if (payload?.table === 'store_orders') refreshStoreOrders(); // طلب متجر جديد → بادج + صوت فوراً
+        timer = setTimeout(() => {
+          const list = [...changed];
+          changed.clear();
+          syncPull(list);
+        }, 3000);
       })
-      .subscribe();
+      .subscribe((status) => { realtimeOk.current = status === 'SUBSCRIBED'; });
     return () => {
       clearTimeout(timer);
+      realtimeOk.current = false;
       sb.removeChannel(ch);
     };
   }, [bare]);
@@ -350,7 +392,14 @@ export default function Shell({ children }) {
           })}
         </nav>
         <div className="foot">
-          {cloud ? '☁️ متزامن لحظياً مع السحابة' : '💾 تخزين محلي (فعّل السحابة من الإعدادات)'}
+          {!cloud ? '💾 تخزين محلي (فعّل السحابة من الإعدادات)'
+            : health.failing ? (
+              <span style={{ color: '#fca5a5' }}>
+                ⚠️ السحابة مش بترد — الشغل محفوظ على الجهاز
+                {health.pending > 0 ? ` · ${health.pending} مستني يترفع` : ''}
+              </span>
+            ) : health.lastOk ? `☁️ متزامن · آخر مزامنة ${fmtTime(health.lastOk)}`
+            : '☁️ بيتصل بالسحابة...'}
         </div>
       </aside>
       <div className="main">

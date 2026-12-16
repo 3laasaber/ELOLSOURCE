@@ -3,9 +3,10 @@
 // الطلب بيتخزن في السحابة ويوصل للمحل في صفحة "طلبات المتجر" لحظياً
 import { useEffect, useMemo, useState } from 'react';
 import {
-  listProducts, getSettings, fetchProductsCloud, fetchSettingsCloud,
-  cloudEnabled, cloudConfigFromHash, seedIfEmpty, submitStoreOrder,
+  listProducts, getSettings, fetchSettingsCloud, listPublicProducts, syncPublicProducts,
+  cloudEnabled, cloudConfigFromHash, submitStoreOrder,
 } from '@/lib/db';
+import { useLazyImages } from '@/lib/useLazyImages';
 import { num, normalizePhone } from '@/lib/format';
 
 export default function StorePage() {
@@ -26,14 +27,16 @@ export default function StorePage() {
   useEffect(() => {
     (async () => {
       cloudConfigFromHash();
-      await seedIfEmpty();
+      // اللي متخزن من الزيارة اللي فاتت بيظهر على طول — والتحديث بيتسحب ورا الكواليس
+      const cached = listPublicProducts();
+      setSettings(getSettings());
+      if (cached.length) { setProducts(cached.filter((p) => !p.hidden)); setLoading(false); }
       let s = null, list = null;
-      if (cloudEnabled()) {
-        s = await fetchSettingsCloud();
-        list = await fetchProductsCloud();
-      }
+      if (cloudEnabled()) [s, list] = await Promise.all([fetchSettingsCloud(), syncPublicProducts()]);
       setSettings({ ...getSettings(), ...(s || {}) });
-      setProducts((list && list.length ? list : listProducts()).filter((p) => !p.hidden));
+      // مفيش سحابة ولا كاش؟ جهاز المحل نفسه عنده الأصناف كاملة
+      const use = (list && list.length) ? list : cached.length ? cached : listProducts();
+      setProducts(use.filter((p) => !p.hidden));
       setLoading(false);
     })();
   }, []);
@@ -48,6 +51,7 @@ export default function StorePage() {
     );
   }, [q, catFilter, products]);
   const filtered = allFiltered.slice(0, showCount);
+  const imgOf = useLazyImages(filtered);
 
   if (loading) return <p style={{ padding: 40, textAlign: 'center' }}>جاري تحميل المتجر...</p>;
   const ar = settings.arabicDigits;
@@ -133,7 +137,7 @@ export default function StorePage() {
           const inCart = Number(cart[p.code]) || 0;
           return (
             <div key={p.id} className="store-card">
-              {p.image ? <img src={p.image} alt="" className="store-img" /> : <div className="store-img store-noimg">📦</div>}
+              {imgOf(p) ? <img src={imgOf(p)} alt="" className="store-img" loading="lazy" /> : <div className="store-img store-noimg">📦</div>}
               <div className="store-name" title={p.name}>{p.name}</div>
               <div className="store-price">{num(price, ar)} <small>{cur}</small></div>
               {inCart > 0 ? (

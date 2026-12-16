@@ -1,7 +1,7 @@
 // Service Worker لنظام كاشير السقا — شغل كامل بدون إنترنت
 // استراتيجية: الملفات الثابتة (chunks/صور/خطوط) من الكاش أولاً (أسرع + مضمونة أوف لاين)
 // الصفحات: الشبكة أولاً وحفظ نسخة، ولو النت قاطع نرجع للنسخة المحفوظة
-const CACHE = 'saqqa-pos-v5';
+const CACHE = 'saqqa-pos-v6';
 
 // كل صفحات البرنامج بتتخزّن مقدماً أول تشغيل أونلاين — عشان تشتغل أوف لاين حتى لو معدّتش عليها
 const ROUTES = [
@@ -27,7 +27,7 @@ self.addEventListener('install', (e) => {
 
 self.addEventListener('activate', (e) => {
   e.waitUntil(
-    caches.keys().then((keys) => Promise.all(keys.filter((k) => k !== CACHE).map((k) => caches.delete(k))))
+    caches.keys().then((keys) => Promise.all(keys.filter((k) => k.startsWith('saqqa-pos-') && k !== CACHE).map((k) => caches.delete(k))))
       .then(() => self.clients.claim())
   );
 });

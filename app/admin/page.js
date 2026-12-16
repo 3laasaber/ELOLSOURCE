@@ -451,9 +451,15 @@ export default function AdminPage() {
                         ✅ كل الجداول موجودة — كل حاجة بتتزامن
                       </p>
                     )}
-                    {unknown.length > 0 && (
+                    {unknown.length === tables.length ? (
+                      <p className="red-text" style={{ marginBottom: 8, lineHeight: 1.8 }}>
+                        ⛔ سيرفر Supabase مش بيرد خالص. لو النت عندك شغال، يبقى المشروع غالباً
+                        موقوف من Supabase — ادخل supabase.com بالحساب اللي عامل بيه المشروع
+                        وشوف هل محتاج تدوس «Restore». البرنامج شغال على الجهاز عادي لحد ما يرجع.
+                      </p>
+                    ) : unknown.length > 0 && (
                       <p className="muted" style={{ marginBottom: 8 }}>
-                        ⏱️ {unknown.length} جدول النت اتأخر عليهم — جرب الفحص تاني لما النت يبقى أحسن
+                        ⏱️ {unknown.length} جدول مارجّعوش رد — جرب الفحص تاني بعد شوية
                       </p>
                     )}
                     <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
