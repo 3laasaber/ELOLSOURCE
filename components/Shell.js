@@ -186,7 +186,6 @@ export default function Shell({ children }) {
     refreshStoreOrders();
     // المزامنة الأساسية هي Realtime. ده احتياطي بس — وكان بيسحب ١٢ جدول كل دقيقة ونص
     // من كل جهاز حتى لو مفيش أي تغيير، وده من أكتر الحاجات اللي كانت بتضغط السيرفر.
-    let lastOrders = Date.now();
     const t = setInterval(() => {
       flushPending(); // بيرجع على طول لو مفيش حاجة مستنية
       maybeSendDailyReport();
@@ -194,8 +193,10 @@ export default function Shell({ children }) {
       if (document.visibilityState !== 'visible') return; // الشاشة مقفولة؟ مفيش طلبات
       const every = realtimeOk.current ? 15 * 60000 : 5 * 60000;
       if (Date.now() - _boot.lastPull > every) { _boot.lastPull = Date.now(); syncPull(); }
-      if (Date.now() - lastOrders > 5 * 60000) { lastOrders = Date.now(); refreshStoreOrders(); }
+      // طلبات المتجر: بتوصل لحظياً بالـRealtime، ولو واقع السحب الدوري بيقول لو فيه جديد (saqqa-orders-changed)
     }, 60000);
+    const onOrders = () => refreshStoreOrders();
+    window.addEventListener('saqqa-orders-changed', onOrders);
     // رجعت للبرنامج بعد غياب؟ نسحب مرة واحدة
     const onVis = () => {
       if (document.visibilityState === 'visible' && Date.now() - _boot.lastPull > 2 * 60000) {
@@ -203,7 +204,7 @@ export default function Shell({ children }) {
       }
     };
     document.addEventListener('visibilitychange', onVis);
-    return () => { clearInterval(t); document.removeEventListener('visibilitychange', onVis); };
+    return () => { clearInterval(t); document.removeEventListener('visibilitychange', onVis); window.removeEventListener('saqqa-orders-changed', onOrders); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [bare]);
 

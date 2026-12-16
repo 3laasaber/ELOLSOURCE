@@ -171,3 +171,35 @@ begin
     execute format('create trigger saqqa_touch before insert or update on %I for each row execute function saqqa_touch()', t);
   end loop;
 end $$;
+
+-- خفة المزامنة: «إيه اللي اتغير؟» في طلب واحد بدل سحب ١٢ جدول — آخر تعديل لكل جدول بالميكروثانية
+create or replace function public.saqqa_changes() returns jsonb
+language sql stable set search_path = '' as $$
+  select jsonb_build_object(
+    'products',     (select (extract(epoch from max(updated_at)) * 1000000)::bigint::text from public.products),
+    'customers',    (select (extract(epoch from max(updated_at)) * 1000000)::bigint::text from public.customers),
+    'invoices',     (select (extract(epoch from max(updated_at)) * 1000000)::bigint::text from public.invoices),
+    'payments',     (select (extract(epoch from max(updated_at)) * 1000000)::bigint::text from public.payments),
+    'expenses',     (select (extract(epoch from max(updated_at)) * 1000000)::bigint::text from public.expenses),
+    'suppliers',    (select (extract(epoch from max(updated_at)) * 1000000)::bigint::text from public.suppliers),
+    'purchases',    (select (extract(epoch from max(updated_at)) * 1000000)::bigint::text from public.purchases),
+    'quotes',       (select (extract(epoch from max(updated_at)) * 1000000)::bigint::text from public.quotes),
+    'stocktakes',   (select (extract(epoch from max(updated_at)) * 1000000)::bigint::text from public.stocktakes),
+    'daycloses',    (select (extract(epoch from max(updated_at)) * 1000000)::bigint::text from public.daycloses),
+    'settings',     (select (extract(epoch from max(updated_at)) * 1000000)::bigint::text from public.settings),
+    'store_orders', (select (extract(epoch from max(updated_at)) * 1000000)::bigint::text from public.store_orders)
+  );
+$$;
+grant execute on function public.saqqa_changes() to anon, authenticated;
+
+-- سجل العمليات بيتمسح لوحده بعد ٤ شهور عشان مايكبرش للأبد
+create or replace function public.saqqa_audit_retention() returns trigger
+language plpgsql security definer set search_path = '' as $$
+begin
+  delete from public.audit where updated_at < now() - interval '120 days';
+  return null;
+end $$;
+revoke execute on function public.saqqa_audit_retention() from public, anon, authenticated;
+drop trigger if exists saqqa_audit_retention on public.audit;
+create trigger saqqa_audit_retention after insert on public.audit
+  for each statement execute function public.saqqa_audit_retention();

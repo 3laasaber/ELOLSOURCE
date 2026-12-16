@@ -1,7 +1,7 @@
 'use client';
 // سجل العمليات — للأدمن فقط: مين عمل إيه وامتى
 import { useEffect, useState } from 'react';
-import { listAudit, getSettings } from '@/lib/db';
+import { listAudit, getSettings, fetchAuditCloud } from '@/lib/db';
 import { fmtDate, fmtTime, num } from '@/lib/format';
 
 const ACTIONS = ['الكل', 'فاتورة بيع', 'حذف فاتورة', 'تعديل سعر', 'إضافة صنف', 'حذف صنف', 'سند قبض', 'حذف سند قبض', 'إقفال يومية', 'تعديل إعدادات'];
@@ -15,6 +15,8 @@ export default function AuditPage() {
   useEffect(() => {
     setLogs(listAudit());
     setSettings(getSettings());
+    // عمليات الأجهزة التانية بتيجي من السحابة لما تفتح الصفحة بس (مش بتتسحب على كل جهاز طول الوقت)
+    fetchAuditCloud().then((ok) => { if (ok) setLogs(listAudit()); });
   }, []);
 
   if (!settings) return null;
