@@ -38,7 +38,11 @@ export default function PrintPage() {
     });
     if (inv) {
       // فاتورة قصيرة → نص ورقة تلقائياً
-      setPaper((inv.items || []).length <= SHORT_LIMIT ? 'a5' : 'a4');
+      // لو الجهاز ده اختار الإيصال الحراري قبل كده يفضل عليه (جهاز الكاشير بطابعة ٨٠مم)
+      // — وإلا فاتورة قصيرة → نص ورقة، وطويلة → ورقة كاملة
+      let saved = '';
+      try { saved = localStorage.getItem('saqqa_paper') || ''; } catch {}
+      setPaper(saved === 'thermal' ? 'thermal' : (inv.items || []).length <= SHORT_LIMIT ? 'a5' : 'a4');
       const link = invoiceLink(s, inv.id);
       if (link) QRCode.toDataURL(link, { margin: 0, width: 120 }).then(setQr).catch(() => {});
       // QR ولينك المتجر — بيتطبع على الفاتورة عشان العميل يطلب أونلاين بسعره
@@ -102,7 +106,12 @@ export default function PrintPage() {
         <button className="btn-accent" onClick={doPrint}>
           🖨️ طباعة{settings.printerName ? ` — ${settings.printerName}` : ''}
         </button>
-        <button onClick={() => setPaper(paper === 'a4' ? 'a5' : paper === 'a5' ? 'thermal' : 'a4')}>
+        <button onClick={() => {
+          const next = paper === 'a4' ? 'a5' : paper === 'a5' ? 'thermal' : 'a4';
+          setPaper(next);
+          // الاختيار بيتفتكر على الجهاز: الحراري بيفضل حراري، والرجوع لـ A4 بيرجّع التلقائي
+          try { if (next === 'thermal') localStorage.setItem('saqqa_paper', 'thermal'); else localStorage.removeItem('saqqa_paper'); } catch {}
+        }}>
           📄 الوضع: {paper === 'a4' ? 'ورقة كاملة A4' : paper === 'a5' ? 'نص ورقة A5' : 'إيصال حراري 80mm'}
         </button>
         {invoice.customer?.phone && (
