@@ -16,6 +16,7 @@ import {
 } from '@/lib/db';
 import { dangerBox } from '@/lib/ui';
 import { fmtDate } from '@/lib/format';
+import TwoFactorCard from '@/components/TwoFactorCard';
 
 // أسماء الجداول بالعربي — بتظهر للمستخدم قبل الاسترجاع عشان يعرف الملف فيه إيه
 const LABELS = {
@@ -184,6 +185,8 @@ export default function SettingsPage() {
           المتجر لتجار الجملة — بيعرض الأصناف بسعر البيع. شارك رابط المتجر (<code dir="ltr">{(s.publicBaseUrl || '') + '/store'}</code>) مع تجارك، أو خليهم يمسحوا الـ QR من الفاتورة.
         </p>
       </div>
+
+      <TwoFactorCard />
 
       <div className="card">
         <h3>☁️ التخزين السحابي والمزامنة اللحظية</h3>
