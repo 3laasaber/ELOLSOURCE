@@ -17,6 +17,7 @@ import {
   getRole,
   getCashierName,
   listReps,
+  verifyAdminPassword,
 } from '@/lib/db';
 import { num, todayISO, fmtDate, normalizePhone } from '@/lib/format';
 import { buildMessage, invoiceLink, waMeLink, gatewaySend, gatewayStatus, notifyAdmin } from '@/lib/wa';
@@ -511,6 +512,20 @@ export default function PosPage() {
       if (!okShort) return;
     }
 
+    // خصم أكبر من المسموح للكاشير؟ محتاج موافقة الأدمن
+    const maxPct = Number(settings?.perms?.maxDiscountPct) || 0;
+    const totalDisc = lineDiscs + (Number(extraDisc) || 0);
+    if (role !== 'admin' && maxPct > 0 && subtotal > 0 && totalDisc > 0) {
+      const pct = (totalDisc / subtotal) * 100;
+      if (pct > maxPct + 0.001) {
+        const pass = await promptBox({
+          title: '⛔ خصم أكبر من المسموح', icon: '🔐', password: true, placeholder: 'كلمة سر الأدمن',
+          message: `الخصم ${totalDisc.toFixed(2)} (${pct.toFixed(1)}٪) — المسموح للكاشير ${maxPct}٪ بس\nمحتاج موافقة الأدمن للمتابعة`,
+        });
+        if (!(await verifyAdminPassword(pass))) { showToast('⛔ اتلغت — الخصم أكبر من المسموح'); return; }
+      }
+    }
+
     // فحص حد الائتمان قبل البيع الآجل
     if (remaining > 0 && customerName) {
       const c = customers.find((x) => x.name === customerName);
@@ -524,7 +539,7 @@ export default function PosPage() {
             title: '⛔ تجاوز حد الائتمان', icon: '🔐', password: true, placeholder: 'كلمة سر الأدمن',
             message: `العميل هيتجاوز حد الائتمان (${limit} — هيوصل ${newDebt.toFixed(2)})\nمحتاج موافقة الأدمن للمتابعة`,
           });
-          if (pass !== settings.adminPassword) { showToast('⛔ اتلغت — تجاوز حد الائتمان'); return; }
+          if (!(await verifyAdminPassword(pass))) { showToast('⛔ اتلغت — تجاوز حد الائتمان'); return; }
         }
       }
     }

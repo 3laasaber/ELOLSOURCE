@@ -260,6 +260,13 @@ export default function AdminPage() {
                 {p.label}
               </label>
             ))}
+            <label style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+              أقصى خصم للكاشير:
+              <input type="number" min="0" max="100" step="any" style={{ width: 80 }}
+                value={s.perms.maxDiscountPct || ''} placeholder="بدون"
+                onChange={(e) => setS({ ...s, perms: { ...s.perms, maxDiscountPct: Math.max(0, Math.min(100, Number(e.target.value) || 0)) } })} />
+              ٪ من الفاتورة <span className="muted" style={{ fontSize: 12 }}>(أكتر من كده محتاج كلمة سر الأدمن — فاضي = من غير حد)</span>
+            </label>
           </div>
         </div>
 

@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import { listInvoices, listProducts, listCustomers, getSettings } from '@/lib/db';
 import { num } from '@/lib/format';
 import { waMeLink } from '@/lib/wa';
+import { exportExcel } from '@/lib/excel';
 
 const DAY = 86400000;
 
@@ -21,6 +22,9 @@ export default function InsightsPage() {
     setProducts(listProducts());
     setCustomers(listCustomers());
   }, []);
+
+  const [deadDays, setDeadDays] = useState(60);
+  const [deadShow, setDeadShow] = useState(25);
 
   const ins = useMemo(() => {
     const now = Date.now();
@@ -56,10 +60,13 @@ export default function InsightsPage() {
       .map((p) => ({ ...p, loss: Number(p.cost) - Number(p.price) }))
       .sort((a, b) => b.loss - a.loss).slice(0, 30);
 
-    // 🟠 فلوس واقفة: مخزون بقيمة ومتباعش من 60 يوم
+    // 🟠 فلوس واقفة: مخزون بقيمة ومتباعش من المدة المختارة (٦٠/٩٠/١٨٠ يوم)
     const dead = products
-      .filter((p) => (Number(p.stock) || 0) > 0 && (Number(p.cost) || Number(p.price) || 0) > 0 && (!lastSold[String(p.code)] || now - lastSold[String(p.code)] > 60 * DAY))
-      .map((p) => ({ ...p, tied: (Number(p.stock) || 0) * (Number(p.cost) || Number(p.price) || 0) }))
+      .filter((p) => (Number(p.stock) || 0) > 0 && (Number(p.cost) || Number(p.price) || 0) > 0 && (!lastSold[String(p.code)] || now - lastSold[String(p.code)] > deadDays * DAY))
+      .map((p) => {
+        const ls = lastSold[String(p.code)];
+        return { ...p, tied: (Number(p.stock) || 0) * (Number(p.cost) || Number(p.price) || 0), idleDays: ls ? Math.floor((now - ls) / DAY) : null };
+      })
       .sort((a, b) => b.tied - a.tied);
     const deadTotal = dead.reduce((s, p) => s + p.tied, 0);
 
@@ -79,7 +86,7 @@ export default function InsightsPage() {
       .sort((a, b) => a.daysLeft - b.daysLeft).slice(0, 20);
 
     return { losing, dead, deadTotal, gone, stars, restock };
-  }, [invoices, products, customers]);
+  }, [invoices, products, customers, deadDays]);
 
   if (!settings) return null;
   const ar = settings.arabicDigits;
@@ -180,24 +187,50 @@ export default function InsightsPage() {
       )}
 
       {/* 🟠 فلوس واقفة */}
-      {ins.dead.length > 0 && (
-        <div className="card" style={{ borderRight: '4px solid var(--accent)' }}>
-          <h3>🟠 فلوس واقفة في مخزون راكد <small className="muted">({money(ins.deadTotal)})</small></h3>
-          <table className="tbl">
-            <thead><tr><th>الصنف</th><th>المورد</th><th>المخزون</th><th>فلوس واقفة</th></tr></thead>
-            <tbody>
-              {ins.dead.slice(0, 25).map((p) => (
-                <tr key={p.id}>
-                  <td>{p.name}</td>
-                  <td>{p.category && p.category !== 'أدوات منزلية' ? p.category : '—'}</td>
-                  <td><span className="badge orange">{num(p.stock, ar)}</span></td>
-                  <td className="red-text">{money(p.tied)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+      <div className="card" style={{ borderRight: '4px solid var(--accent)' }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
+          <h3 style={{ margin: 0 }}>🟠 فلوس واقفة في مخزون راكد <small className="muted">({money(ins.deadTotal)} في {num(ins.dead.length, ar)} صنف)</small></h3>
+          <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
+            <span className="muted" style={{ fontSize: 13 }}>متباعش من:</span>
+            {[60, 90, 180].map((d) => (
+              <button key={d} className={deadDays === d ? 'btn-sm btn-primary' : 'btn-sm'} onClick={() => { setDeadDays(d); setDeadShow(25); }}>
+                {num(d, ar)} يوم
+              </button>
+            ))}
+            {ins.dead.length > 0 && (
+              <button className="btn-sm btn-green" onClick={() => exportExcel([
+                ['الكود', 'الصنف', 'المورد', 'المخزون', 'التكلفة', 'فلوس واقفة', 'آخر بيع من (يوم)'],
+                ...ins.dead.map((p) => [p.code, p.name, p.category || '', p.stock, p.cost || p.price, Math.round(p.tied), p.idleDays == null ? 'عمره ما اتباع' : p.idleDays]),
+              ], `مخزون-راكد-${deadDays}-يوم`)}>📊 Excel</button>
+            )}
+          </div>
         </div>
-      )}
+        {ins.dead.length === 0 ? (
+          <p className="muted" style={{ marginTop: 10 }}>✅ مفيش أصناف راكدة في المدة دي</p>
+        ) : (
+          <>
+            <table className="tbl" style={{ marginTop: 10 }}>
+              <thead><tr><th>الصنف</th><th>المورد</th><th>المخزون</th><th>آخر بيع</th><th>فلوس واقفة</th></tr></thead>
+              <tbody>
+                {ins.dead.slice(0, deadShow).map((p) => (
+                  <tr key={p.id}>
+                    <td>{p.name}</td>
+                    <td>{p.category && p.category !== 'أدوات منزلية' ? p.category : '—'}</td>
+                    <td><span className="badge orange">{num(p.stock, ar)}</span></td>
+                    <td className="muted">{p.idleDays == null ? 'عمره ما اتباع' : `من ${num(p.idleDays, ar)} يوم`}</td>
+                    <td className="red-text">{money(p.tied)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            {ins.dead.length > deadShow && (
+              <button className="btn-sm" style={{ marginTop: 8 }} onClick={() => setDeadShow(deadShow + 50)}>
+                عرض أكتر ({num(ins.dead.length - deadShow, ar)} باقيين)
+              </button>
+            )}
+          </>
+        )}
+      </div>
     </div>
   );
 }

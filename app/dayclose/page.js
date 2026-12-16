@@ -1,7 +1,7 @@
 'use client';
 // إقفال اليومية: مقارنة كاش الدرج الفعلي بالمفروض وتسجيل العجز/الزيادة
 import { useEffect, useMemo, useState } from 'react';
-import { listInvoices, listPayments, listExpenses, listPurchases, listDayCloses, saveDayClose, getSettings, getRole, listSupplierPayments, listPurchaseReturns } from '@/lib/db';
+import { listDayCloses, saveDayClose, getSettings, getRole, dayCashStats } from '@/lib/db';
 import { num, fmtDate } from '@/lib/format';
 import { notifyAdmin } from '@/lib/wa';
 
@@ -36,35 +36,7 @@ export default function DayClosePage() {
 
   const stats = useMemo(() => {
     if (!day) return null;
-    const all = listInvoices().filter((i) => dayKey(i.date) === day);
-    const invs = all.filter((i) => i.type !== 'مرتجع');
-    const rets = all.filter((i) => i.type === 'مرتجع');
-    // كاش بس: الفيزا والمحفظة والتحويل مابيدخلوش الدرج
-    const isCash = (m) => !m || m === 'نقدي';
-    const pays = listPayments().filter((p) => dayKey(p.date) === day && isCash(p.method));
-    const exps = listExpenses().filter((x) => dayKey(x.date) === day);
-    const purs = listPurchases().filter((p) => dayKey(p.date) === day);
-    const supPays = listSupplierPayments().filter((p) => dayKey(p.date) === day && isCash(p.method));
-    const purRets = listPurchaseReturns().filter((p) => dayKey(p.date) === day);
-    const cashInvoices = invs
-      .filter((i) => i.payment !== 'فيزا' && i.payment !== 'محفظة إلكترونية')
-      .reduce((s, i) => s + (Number(i.totals?.paid) || 0), 0);
-    // المرتجع: اللي اترد للعميل كاش بيطلع من الدرج (اللي اتخصم من آجله مالوش دعوة بالدرج)
-    const refunds = rets.reduce((s, i) => s + (Number(i.totals?.cashRefund) || 0), 0);
-    const cashPayments = pays.reduce((s, p) => s + (Number(p.amount) || 0), 0);
-    const expensesTotal = exps.reduce((s, x) => s + (Number(x.amount) || 0), 0);
-    const supplierCash = purs.reduce((s, p) => s + (Number(p.totals?.paid) || 0), 0)
-      + supPays.reduce((s, p) => s + (Number(p.amount) || 0), 0);
-    const supplierBack = purRets.reduce((s, p) => s + (Number(p.cashBack) || 0), 0);
-    const sales = invs.reduce((s, i) => s + (Number(i.totals?.net) || 0), 0);
-    const returnsTotal = rets.reduce((s, i) => s + (Number(i.totals?.net) || 0), 0);
-    const openN = Number(opening) || 0, wN = Number(withdraw) || 0, dN = Number(deposit) || 0;
-    return {
-      invCount: invs.length, retCount: rets.length, payCount: pays.length,
-      sales: sales - returnsTotal, returnsTotal,
-      cashInvoices, refunds, cashPayments, expensesTotal, supplierCash, supplierBack,
-      expected: openN + cashInvoices + cashPayments + supplierBack + dN - expensesTotal - supplierCash - refunds - wN,
-    };
+    return dayCashStats(day, { opening, withdraw, deposit });
   }, [day, closes, opening, withdraw, deposit]);
 
   if (!settings || !stats) return null;

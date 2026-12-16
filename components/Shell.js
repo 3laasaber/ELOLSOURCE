@@ -438,6 +438,31 @@ export default function Shell({ children }) {
             </button>
           </div>
         </header>
+        {cloud && (() => {
+          // تنبيه واضح لو الجهاز ده بقاله كتير مارفعش شغله — بدل ما المشكلة تتكشف متأخر
+          const now = Date.now();
+          const oldAge = health.oldestPending ? now - new Date(health.oldestPending).getTime() : 0;
+          const okAge = health.lastOk ? now - new Date(health.lastOk).getTime() : 0;
+          const stuck = health.pending > 0 && oldAge > 30 * 60000;
+          const stale = !stuck && health.lastOk && okAge > 3 * 3600000;
+          if (!stuck && !stale) return null;
+          const ago = (ms) => (ms >= 86400000 ? `${Math.floor(ms / 86400000)} يوم` : ms >= 3600000 ? `${Math.floor(ms / 3600000)} ساعة` : `${Math.floor(ms / 60000)} دقيقة`);
+          return (
+            <div className="sync-alert no-print">
+              <span>
+                ⚠️ {stuck
+                  ? `الجهاز ده عليه ${health.pending} عملية مارفعتش للسحابة من ${ago(oldAge)} — الأجهزة التانية مش شايفاها.`
+                  : `الجهاز ده ماتزامنش مع السحابة من ${ago(okAge)} — ممكن يكون مش شايف شغل الأجهزة التانية.`}
+                {' '}اتأكد من النت. (الشغل محفوظ على الجهاز)
+              </span>
+              <button className="btn-sm" onClick={async () => {
+                await flushPending({ force: true });
+                await syncPull();
+                setHealth(cloudHealth());
+              }}>🔄 جرّب دلوقتي</button>
+            </div>
+          );
+        })()}
         <div className="content">{children}</div>
       </div>
     </div>
