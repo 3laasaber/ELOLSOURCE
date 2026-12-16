@@ -14,10 +14,10 @@ import {
   setCloudConfig,
   pushAllToCloud,
 } from '@/lib/db';
-import { dangerBox } from '@/lib/ui';
+import { dangerBox, promptBox } from '@/lib/ui';
 import { fmtDate } from '@/lib/format';
 import TwoFactorCard from '@/components/TwoFactorCard';
-import { serverMode } from '@/lib/auth';
+import { serverMode, listServerBackups, getServerBackup, takeServerBackup } from '@/lib/auth';
 
 // أسماء الجداول بالعربي — بتظهر للمستخدم قبل الاسترجاع عشان يعرف الملف فيه إيه
 const LABELS = {
@@ -35,6 +35,7 @@ export default function SettingsPage() {
   const [testing, setTesting] = useState(false);
   const [bk, setBk] = useState({ at: null, days: null });
   const fileRef = useRef(null);
+  const [srvBk, setSrvBk] = useState(null); // null = لسه / undefined = بيحمّل / false = فشل
 
   useEffect(() => {
     setS(getSettings());
@@ -87,11 +88,41 @@ export default function SettingsPage() {
     a.href = url;
     a.download = `نسخة-السقا-${new Date().toISOString().slice(0, 10)}.json`;
     a.click();
-    URL.revokeObjectURL(url);
+    setTimeout(() => URL.revokeObjectURL(url), 2000);
     markBackupDone();
     setBk(backupInfo());
     setMsg('✅ النسخة اتنزّلت على جهازك — خليها في مكان أمان');
     setTimeout(() => setMsg(''), 3000);
+  }
+
+  // نسخ السيرفر اليومية — بتتاخد لوحدها كل يوم الفجر، والأدمن ينزّل أي واحدة منها بكلمة سره
+  async function loadServerBackups() {
+    setSrvBk(undefined);
+    setSrvBk(await listServerBackups());
+  }
+  async function downloadServerBackup(b) {
+    const pass = await promptBox({ title: 'تنزيل نسخة السيرفر', icon: '🔐', message: 'اكتب كلمة سر الأدمن:', password: true, placeholder: '••••' });
+    if (!pass) return;
+    setMsg('⏳ بننزّل النسخة...');
+    const r = await getServerBackup(b.id, pass);
+    if (!r.ok) { setMsg('⚠️ ' + r.error); setTimeout(() => setMsg(''), 4000); return; }
+    const a = document.createElement('a');
+    const url = URL.createObjectURL(new Blob([r.json], { type: 'application/json' }));
+    a.href = url;
+    a.download = `نسخة-سيرفر-السقا-${String(b.taken_at).slice(0, 10)}.json`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 2000);
+    setMsg('✅ النسخة اتنزّلت — تقدر ترجّعها من «استرجاع من ملف»');
+    setTimeout(() => setMsg(''), 4000);
+  }
+  async function takeBackupNow() {
+    const pass = await promptBox({ title: 'نسخة على السيرفر دلوقتي', icon: '📸', message: 'اكتب كلمة سر الأدمن:', password: true, placeholder: '••••' });
+    if (!pass) return;
+    setMsg('⏳ ...');
+    const r = await takeServerBackup(pass);
+    setMsg(r.ok ? '✅ اتاخدت نسخة على السيرفر' : '⚠️ ' + r.error);
+    setTimeout(() => setMsg(''), 3500);
+    if (r.ok) loadServerBackups();
   }
 
   // الاسترجاع بيمسح كل البيانات الحالية — لازم تأكيد صريح بعد ما نوريه الملف فيه إيه
@@ -241,6 +272,40 @@ export default function SettingsPage() {
           💡 خد نسخة كل أسبوع وحطّها على فلاشة أو ابعتها لنفسك على واتساب.
         </p>
       </div>
+
+      {serverMode() && (
+        <div className="card">
+          <h3>🗄️ نسخ السيرفر اليومية</h3>
+          <p className="muted" style={{ fontSize: 13, marginBottom: 10 }}>
+            كل يوم الساعة ٣ الفجر بتتاخد نسخة كاملة لوحدها على السيرفر (آخر ٧ نسخ). لو حصلت مصيبة نزّل نسخة
+            ورجّعها من «استرجاع من ملف» فوق.
+          </p>
+          {srvBk === null && <p className="muted">اضغط «اعرض النسخ» (محتاج نت)</p>}
+          {srvBk === undefined && <p className="muted">⏳ ...</p>}
+          {srvBk === false && <p className="red-text">مش قادر أجيب النسخ — اتأكد من النت (أو اعمل خروج ودخول تاني).</p>}
+          {Array.isArray(srvBk) && (
+            <table className="tbl" style={{ marginBottom: 10 }}>
+              <thead><tr><th>التاريخ</th><th>النوع</th><th>الأصناف</th><th>الفواتير</th><th></th></tr></thead>
+              <tbody>
+                {srvBk.map((b) => (
+                  <tr key={b.id}>
+                    <td>{fmtDate(b.taken_at)} {new Date(b.taken_at).toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' })}</td>
+                    <td>{b.kind}</td>
+                    <td>{b.counts?.products ?? '-'}</td>
+                    <td>{b.counts?.invoices ?? '-'}</td>
+                    <td><button className="btn-sm" onClick={() => downloadServerBackup(b)}>📥 نزّل</button></td>
+                  </tr>
+                ))}
+                {!srvBk.length && <tr><td colSpan={5} className="muted">لسه مفيش نسخ</td></tr>}
+              </tbody>
+            </table>
+          )}
+          <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+            <button onClick={loadServerBackups}>🔄 اعرض النسخ</button>
+            <button onClick={takeBackupNow}>📸 خد نسخة دلوقتي</button>
+          </div>
+        </div>
+      )}
 
       {msg && <div className="save-flash">{msg}</div>}
     </div>

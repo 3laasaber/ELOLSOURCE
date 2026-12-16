@@ -20,6 +20,7 @@ import {
   compactPending,
   cloudHealth,
   needsRelogin,
+  migrateProductImages,
 } from '@/lib/db';
 import { checkPassword } from '@/lib/auth';
 import { fmtDate, fmtTime } from '@/lib/format';
@@ -184,6 +185,8 @@ export default function Shell({ children }) {
         ensureFullPush();
       })();
       runDailyBackup();
+      // صور الأصناف القديمة (جوه البيانات) بتتنقل ملفات على Storage — شوية كل مرة
+      setTimeout(() => migrateProductImages(20), 30000);
     }
     // رجوع من صفحة طباعة بعد كل بيعة مايعملش سحب كامل — مرة كل دقيقتين بالكتير
     if (Date.now() - _boot.lastPull > 2 * 60000) { _boot.lastPull = Date.now(); syncPull(); }
