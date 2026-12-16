@@ -1,7 +1,7 @@
 'use client';
 // إقفال اليومية: مقارنة كاش الدرج الفعلي بالمفروض وتسجيل العجز/الزيادة
 import { useEffect, useMemo, useState } from 'react';
-import { listInvoices, listPayments, listExpenses, listPurchases, listDayCloses, saveDayClose, getSettings, getRole } from '@/lib/db';
+import { listInvoices, listPayments, listExpenses, listPurchases, listDayCloses, saveDayClose, getSettings, getRole, listSupplierPayments, listPurchaseReturns } from '@/lib/db';
 import { num, fmtDate } from '@/lib/format';
 import { notifyAdmin } from '@/lib/wa';
 
@@ -36,20 +36,34 @@ export default function DayClosePage() {
 
   const stats = useMemo(() => {
     if (!day) return null;
-    const invs = listInvoices().filter((i) => dayKey(i.date) === day);
-    const pays = listPayments().filter((p) => dayKey(p.date) === day);
+    const all = listInvoices().filter((i) => dayKey(i.date) === day);
+    const invs = all.filter((i) => i.type !== 'مرتجع');
+    const rets = all.filter((i) => i.type === 'مرتجع');
+    // كاش بس: الفيزا والمحفظة والتحويل مابيدخلوش الدرج
+    const isCash = (m) => !m || m === 'نقدي';
+    const pays = listPayments().filter((p) => dayKey(p.date) === day && isCash(p.method));
     const exps = listExpenses().filter((x) => dayKey(x.date) === day);
     const purs = listPurchases().filter((p) => dayKey(p.date) === day);
-    const cashInvoices = invs.reduce((s, i) => s + (Number(i.totals?.paid) || 0), 0);
+    const supPays = listSupplierPayments().filter((p) => dayKey(p.date) === day && isCash(p.method));
+    const purRets = listPurchaseReturns().filter((p) => dayKey(p.date) === day);
+    const cashInvoices = invs
+      .filter((i) => i.payment !== 'فيزا' && i.payment !== 'محفظة إلكترونية')
+      .reduce((s, i) => s + (Number(i.totals?.paid) || 0), 0);
+    // المرتجع: اللي اترد للعميل كاش بيطلع من الدرج (اللي اتخصم من آجله مالوش دعوة بالدرج)
+    const refunds = rets.reduce((s, i) => s + (Number(i.totals?.cashRefund) || 0), 0);
     const cashPayments = pays.reduce((s, p) => s + (Number(p.amount) || 0), 0);
     const expensesTotal = exps.reduce((s, x) => s + (Number(x.amount) || 0), 0);
-    const supplierCash = purs.reduce((s, p) => s + (Number(p.totals?.paid) || 0), 0);
+    const supplierCash = purs.reduce((s, p) => s + (Number(p.totals?.paid) || 0), 0)
+      + supPays.reduce((s, p) => s + (Number(p.amount) || 0), 0);
+    const supplierBack = purRets.reduce((s, p) => s + (Number(p.cashBack) || 0), 0);
     const sales = invs.reduce((s, i) => s + (Number(i.totals?.net) || 0), 0);
+    const returnsTotal = rets.reduce((s, i) => s + (Number(i.totals?.net) || 0), 0);
     const openN = Number(opening) || 0, wN = Number(withdraw) || 0, dN = Number(deposit) || 0;
     return {
-      invCount: invs.length, payCount: pays.length, sales,
-      cashInvoices, cashPayments, expensesTotal, supplierCash,
-      expected: openN + cashInvoices + cashPayments + dN - expensesTotal - supplierCash - wN,
+      invCount: invs.length, retCount: rets.length, payCount: pays.length,
+      sales: sales - returnsTotal, returnsTotal,
+      cashInvoices, refunds, cashPayments, expensesTotal, supplierCash, supplierBack,
+      expected: openN + cashInvoices + cashPayments + supplierBack + dN - expensesTotal - supplierCash - refunds - wN,
     };
   }, [day, closes, opening, withdraw, deposit]);
 
@@ -67,6 +81,9 @@ export default function DayClosePage() {
       opening: Number(opening) || 0,
       cashInvoices: stats.cashInvoices,
       cashPayments: stats.cashPayments,
+      refunds: stats.refunds,
+      supplierBack: stats.supplierBack,
+      returnsTotal: stats.returnsTotal,
       supplierCash: stats.supplierCash,
       withdraw: Number(withdraw) || 0,
       deposit: Number(deposit) || 0,
@@ -107,6 +124,8 @@ export default function DayClosePage() {
             <div className="row"><span>رصيد افتتاحي</span><b>{num(Number(opening) || 0, ar)}</b></div>
             <div className="row"><span>+ محصّل الفواتير ({num(stats.invCount, ar)})</span><b className="green-text">+{num(stats.cashInvoices, ar)}</b></div>
             <div className="row"><span>+ محصّل سندات القبض</span><b className="green-text">+{num(stats.cashPayments, ar)}</b></div>
+            {stats.supplierBack > 0 && <div className="row"><span>+ كاش راجع من موردين (مرتجع مشتريات)</span><b className="green-text">+{num(stats.supplierBack, ar)}</b></div>}
+            {stats.refunds > 0 && <div className="row"><span>− مرتجعات اترد فلوسها كاش ({num(stats.retCount, ar)})</span><b className="red-text">−{num(stats.refunds, ar)}</b></div>}
             {Number(deposit) > 0 && <div className="row"><span>+ إيداع نقدي</span><b className="green-text">+{num(Number(deposit), ar)}</b></div>}
             <div className="row"><span>− مصاريف اليوم</span><b className="red-text">−{num(stats.expensesTotal, ar)}</b></div>
             {stats.supplierCash > 0 && <div className="row"><span>− مدفوع للموردين نقدي</span><b className="red-text">−{num(stats.supplierCash, ar)}</b></div>}

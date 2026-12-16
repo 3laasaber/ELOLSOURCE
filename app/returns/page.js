@@ -75,18 +75,19 @@ export default function ReturnsPage() {
     if (!items.length) { setToast('⚠️ حدد كمية مرتجعة لصنف واحد على الأقل'); setTimeout(() => setToast(''), 3000); return; }
 
     // المرتجع بيتخصم من آجل العميل الأول — والباقي كاش يترد له
-    const { credited, cashRefund } = applyReturnCredit(source.customer?.name, retTotal, source.id);
+    const { credited, cashRefund, applied } = applyReturnCredit(source.customer?.name, retTotal, source.id);
 
     const inv = saveInvoice({
       number: nextInvoiceNumber(),
       date: todayISO(),
       type: 'مرتجع',
       refNumber: source.number,
+      refId: source.id,
       payment: source.payment,
       customer: source.customer,
       notes: reason ? `سبب المرتجع: ${reason}` : `مرتجع من فاتورة ${source.number}`,
       items,
-      totals: { subtotal: retTotal, discount: 0, net: retTotal, paid: 0, remaining: 0, creditedToDebt: credited, cashRefund },
+      totals: { subtotal: retTotal, discount: 0, net: retTotal, paid: 0, remaining: 0, creditedToDebt: credited, cashRefund, creditApplied: applied },
     });
     setToast(`✅ تم تسجيل المرتجع — اتخصم ${num(credited)} من الآجل${cashRefund > 0 ? ` ويُرد ${num(cashRefund)} نقدي للعميل` : ''}`);
     setTimeout(() => router.push(`/print/${inv.id}?auto=1`), 1200);

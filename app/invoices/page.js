@@ -95,7 +95,9 @@ export default function InvoicesPage() {
                     <button
                       className="btn-sm btn-red"
                       onClick={async () => {
-                        if (await dangerBox({ message: `حذف الفاتورة رقم ${i.number}؟\nهيتم إرجاع الكميات للمخزون.`, confirmText: 'احذف الفاتورة' })) {
+                        if (await dangerBox(i.type === 'مرتجع'
+                          ? { message: `حذف المرتجع رقم ${i.number}؟\nالبضاعة هتخرج من المخزن تاني، والمبلغ اللي اتخصم من حساب العميل هيرجع عليه، والكاش اللي اترد هيتشال من الوردية.`, confirmText: 'احذف المرتجع' }
+                          : { message: `حذف الفاتورة رقم ${i.number}؟\nهيتم إرجاع الكميات للمخزون.`, confirmText: 'احذف الفاتورة' })) {
                           deleteInvoice(i.id);
                           notifyAdmin(`🗑️ تم حذف فاتورة رقم ${i.number} (${i.customer?.name}) بقيمة ${i.totals?.net || 0}`);
                           reload();
