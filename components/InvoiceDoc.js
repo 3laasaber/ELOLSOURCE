@@ -7,10 +7,14 @@ import { num, fmtDate, fmtDateLong, fmtTime, toArabicDigits } from '@/lib/format
 const LOGO_SIZES = { 'صغير': 56, 'وسط': 84, 'كبير': 112 };
 const FONT_SIZES = { 'صغير': 12, 'وسط': 14, 'كبير': 16 };
 
-export default function InvoiceDoc({ invoice, settings, qrDataUrl, storeInfo, paper = 'a4' }) {
+export default function InvoiceDoc({ invoice, settings, qrDataUrl, storeInfo, paper = 'a4', customerCopy = false }) {
   const ar = settings.arabicDigits;
   const opt = settings.invoice || {};
   const items = invoice.items || [];
+  const itemCount = new Set(items.map((it, i) => String(it.code || '').trim() || String(it.name || '').trim() || String(i))).size;
+  const pieceCount = items.reduce((sum, it) => sum + (Number(it.stockQty ?? it.qty) || 0), 0);
+  const showLineNotes = opt.colNotes !== false && items.some(it => String(it.notes || '').trim());
+  const hasNotes = Boolean(String(invoice.notes || '').trim());
   const t = invoice.totals || {};
   const rowsPerPage = Math.max(8, Number(opt.rowsPerPage) || 22);
   const fontPx = FONT_SIZES[opt.fontSize] || 14;
@@ -94,7 +98,8 @@ export default function InvoiceDoc({ invoice, settings, qrDataUrl, storeInfo, pa
         const start = pi * rowsPerPage;
         return (
           <div className={`a4 ${paper === 'a5' ? 'half' : ''} ${last ? '' : 'a4-break'}`} key={pi}>
-            <div className="inv-outer">
+            <div className="inv-outer" style={{ position: "relative" }}>
+              {customerCopy && <div aria-label="نسخة العميل" style={{ position: "absolute", top: "48%", left: "50%", transform: "translate(-50%, -50%) rotate(-25deg)", fontSize: paper === "a5" ? 38 : 52, fontWeight: 700, opacity: 0.15, color: "#000", pointerEvents: "none", whiteSpace: "nowrap", zIndex: 1 }}>نسخة العميل</div>}
               <Header />
               <table className="inv-items" style={{ fontSize: fontPx }}>
                 <thead>
@@ -105,7 +110,7 @@ export default function InvoiceDoc({ invoice, settings, qrDataUrl, storeInfo, pa
                     <th style={{ width: '8%', fontSize: fontPx }}>الكمية</th>
                     <th style={{ width: '11%', fontSize: fontPx }}>السعر</th>
                     <th style={{ width: '12%', fontSize: fontPx }}>الإجمالي</th>
-                    {opt.colNotes !== false && <th style={{ width: '11%', fontSize: fontPx }}>ملاحظات</th>}
+                    {showLineNotes && <th style={{ width: '11%', fontSize: fontPx }}>ملاحظات</th>}
                   </tr>
                 </thead>
                 <tbody>
@@ -117,7 +122,7 @@ export default function InvoiceDoc({ invoice, settings, qrDataUrl, storeInfo, pa
                       <td className="c">{num(it.qty, ar)}</td>
                       <td className="c">{num(it.price, ar)}</td>
                       <td className="c" style={{ fontWeight: 700 }}>{num(it.total, ar)}</td>
-                      {opt.colNotes !== false && <td className="c">{it.notes || ''}</td>}
+                      {showLineNotes && <td className="c">{it.notes || ''}</td>}
                     </tr>
                   ))}
                 </tbody>
@@ -125,6 +130,9 @@ export default function InvoiceDoc({ invoice, settings, qrDataUrl, storeInfo, pa
 
               {last && (
                 <>
+                  <div style={{ display: "flex", flexWrap: "wrap", gap: "4px 16px", padding: "4px 8px", fontSize: 12, fontWeight: 700 }}>
+                    <span>عدد الأصناف: {num(itemCount, ar)}</span><span>عدد القطع: {num(pieceCount, ar)}</span>
+                  </div>
                   <div className="inv-totals">
                     {(t.discount || 0) > 0 && <div className="tbox">الخصم: {num(t.discount, ar)}</div>}
                     {(t.prevBalance || 0) > 0 && <div className="tbox">حساب سابق: {num(t.prevBalance, ar)}</div>}
@@ -135,12 +143,12 @@ export default function InvoiceDoc({ invoice, settings, qrDataUrl, storeInfo, pa
                         style={{ marginRight: 'auto', border: '1px solid #000' }} />
                     )}
                   </div>
-                  <div className="inv-notes">
-                    ملاحظة: {invoice.notes || ''}
+                  {(hasNotes || opt.footerText) && <div className="inv-notes" style={{ minHeight: 0 }}>
+                    {hasNotes && <div>ملاحظة: {invoice.notes}</div>}
                     {opt.footerText && (
                       <div style={{ marginTop: 4, fontWeight: 700, textAlign: 'center' }}>{opt.footerText}</div>
                     )}
-                  </div>
+                  </div>}
                   {storeInfo && (storeInfo.qr || storeInfo.link) && (
                     <div className="inv-store">
                       {storeInfo.qr && <img src={storeInfo.qr} alt="متجر" width={72} height={72} />}

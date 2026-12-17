@@ -2,16 +2,19 @@
 // إيصال حراري 80mm — عمود واحد مضغوط لطابعة الكاشير الصغيرة
 import { num, fmtDate, fmtTime } from '@/lib/format';
 
-export default function ThermalReceipt({ invoice, settings, qrDataUrl }) {
+export default function ThermalReceipt({ invoice, settings, qrDataUrl, customerCopy = false }) {
   if (!invoice || !settings) return null;
   const ar = settings.arabicDigits;
   const t = invoice.totals || {};
   const cur = settings.currency;
   const items = invoice.items || [];
+  const itemCount = new Set(items.map((it, i) => String(it.code || '').trim() || String(it.name || '').trim() || String(i))).size;
+  const pieceCount = items.reduce((sum, it) => sum + (Number(it.stockQty ?? it.qty) || 0), 0);
 
   return (
     <div className="thermal-receipt">
       <div className="th-center th-big">{settings.companyName}</div>
+      {customerCopy && <div className="th-center" style={{ fontWeight: 700, border: "1px dashed #000", margin: "4px 0", padding: 2 }}>نسخة العميل</div>}
       {settings.phones && <div className="th-center th-sm">{settings.phones}</div>}
       <div className="th-hr" />
       <div className="th-row"><span>فاتورة رقم</span><b>{num(invoice.number, ar)}</b></div>
@@ -33,6 +36,8 @@ export default function ThermalReceipt({ invoice, settings, qrDataUrl }) {
           ))}
         </tbody>
       </table>
+      <div className="th-row"><span>عدد الأصناف</span><b>{num(itemCount, ar)}</b></div>
+      <div className="th-row"><span>عدد القطع</span><b>{num(pieceCount, ar)}</b></div>
 
       <div className="th-hr" />
       {(t.discount || 0) > 0 && <div className="th-row"><span>الخصم</span><span>{num(t.discount, ar)}</span></div>}
@@ -41,7 +46,7 @@ export default function ThermalReceipt({ invoice, settings, qrDataUrl }) {
       {(t.paid || 0) > 0 && <div className="th-row"><span>المدفوع</span><span>{num(t.paid, ar)}</span></div>}
       {(t.remaining || 0) > 0 && <div className="th-row"><span>المتبقي</span><b>{num(t.remaining, ar)} {cur}</b></div>}
 
-      {invoice.notes && <div className="th-note">ملاحظة: {invoice.notes}</div>}
+      {String(invoice.notes || '').trim() && <div className="th-note">ملاحظة: {invoice.notes}</div>}
       {settings.invoice?.footerText && <div className="th-center th-sm" style={{ marginTop: 4 }}>{settings.invoice.footerText}</div>}
       {qrDataUrl && <div className="th-center" style={{ marginTop: 6 }}><img src={qrDataUrl} width={90} height={90} alt="QR" /></div>}
       <div className="th-center th-sm" style={{ marginTop: 6 }}>شكراً لتعاملكم معنا 🌹</div>
