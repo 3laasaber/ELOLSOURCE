@@ -1607,3 +1607,10 @@ html[data-theme='dark'] .sync-alert { background: #3b2f0b; color: #fde68a; borde
   .invoice-compact.inv-footer-after > .inv-outer {min-height:0;}
   .invoice-designer-controls {display:none!important;}
 }
+
+/* Keep the designer's physical preview at the same content width as the pagination probe. */
+@media screen {
+ .invoice-designer-preview .a4.invoice-compact {width:calc(var(--inv-width,194mm) + 16mm);padding:8mm;min-height:calc(var(--inv-height,276mm) + 16mm);}
+ .invoice-designer-preview .a4.invoice-compact.half {min-height:calc(var(--inv-half,128mm) + 16mm);}
+ .invoice-designer-preview .invoice-measure .a4 {width:var(--inv-width,194mm);padding:0;min-height:0;}
+}

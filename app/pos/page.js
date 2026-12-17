@@ -252,7 +252,7 @@ export default function PosPage() {
     setTimeout(() => setToast(''), 3500);
   }
 
-  const stockPlan = useMemo(() => planSaleRows(rows, products, saved || editingInv), [rows, products, saved, editingInv]);
+  const stockPlan = useMemo(() => planSaleRows(rows, products, saved || editingInv, true), [rows, products, saved, editingInv]);
   const effectiveRows = stockPlan.effective;
   const lineTotal = saleLineTotal;
   const { subtotal, lineDiscs, extra: effectiveExtraDisc, goodsNet } = saleTotals(effectiveRows, extraDisc);
@@ -481,22 +481,24 @@ export default function PosPage() {
       showToast('⚠️ الفاتورة اتغيرت على الجهاز — افتحها من جديد قبل التعديل');
       return;
     }
-    const fresh = planSaleRows(rows, latest, previous);
+    const fresh = planSaleRows(rows, latest, previous, true);
+    const invalid = fresh.issues.filter(s=>s.missing);
+    if (invalid.length) {
+      setProducts(latest);
+      showToast('⛔ راجع كود الصنف أو تعريف العبوة: '+invalid.map(s=>s.name).join('، '));
+      return;
+    }
+    let allowShortage = false;
     if (fresh.issues.length) {
       setProducts(latest);
       warnBeep();
-      const lines = fresh.issues.map(s => `• ${s.name}: مطلوب ${num(s.requested, ar)} — متاح للبيع ${num(s.accepted, ar)}`).join('\n');
-      const ok = await confirmBox({
-        title: 'أصناف غير متوفرة أو كميات ناقصة', danger: true, icon: '📦',
-        message: `الأصناف غير المتوفرة لن تتحسب ولن تتطبع.\n${lines}\n\nنعدّل الكميات للمتاح ونحذف غير المتوفر؟ راجع الإجمالي والمدفوع ثم اضغط حفظ أو طباعة مرة تانية.`,
-        confirmText: 'عدّل للمتاح فقط',
+      const lines = fresh.issues.map(s => `• ${s.name}: مطلوب ${num(s.requested, ar)} — المتاح حسب الرصيد ${num(s.accepted, ar)}`).join('\n');
+      allowShortage = await confirmBox({
+        title: 'تنبيه: الرصيد المسجل أقل من المطلوب', danger: true, icon: '📦',
+        message: `لو البضاعة موجودة فعليًا، تقدر تبيعها بالكمية كاملة.\n${lines}\n\nهيتحسب الإجمالي كامل والمخزون ممكن ينزل بالسالب لحين تسويته. تأكيد البيع؟`,
+        confirmText: 'البضاعة موجودة — أكمل البيع',
       });
-      if (ok) {
-        setRows([...fresh.effective.filter(r => Number(r.qty) > 0 && (r.code || r.name)), emptyRow()]);
-        setExtraDisc(0); // اتفاق الفصال القديم كان على كمية مختلفة
-        showToast('✅ اتشال غير المتوفر — راجع الإجمالي والمدفوع قبل الحفظ');
-      }
-      return;
+      if (!allowShortage) return;
     }
     // A changed product/pack can change the computed quantities even if no item is missing.
     if (JSON.stringify(fresh.effective) !== JSON.stringify(effectiveRows)) {
@@ -592,7 +594,14 @@ export default function PosPage() {
     }
 
     // Recheck after async confirmation dialogs, before any invoice or inventory mutation.
-    try { assertSaleStock(items, listProducts(), previous); }
+    try {
+      const currentProducts = listProducts();
+      const current = planSaleRows(rows, currentProducts, previous, true);
+      if (current.issues.some(s=>s.missing) || (current.issues.length && (!allowShortage || JSON.stringify(current.issues)!==JSON.stringify(fresh.issues)))) {
+        setProducts(currentProducts); showToast('⚠️ الرصيد اتغير — راجع التحذير واضغط حفظ مرة تانية'); return;
+      }
+      assertSaleStock(items, currentProducts, previous, allowShortage);
+    }
     catch (error) { setProducts(listProducts()); showToast('⛔ ' + error.message); return; }
 
     if (customerName && !customers.find((c) => c.name === customerName)) {
@@ -624,7 +633,7 @@ export default function PosPage() {
           paid: paidNum,
           remaining,
         },
-      });
+      }, { allowShortage });
       localStorage.removeItem(DRAFT_KEY);
       setSaved(inv);
       setProducts(listProducts());
@@ -657,7 +666,7 @@ export default function PosPage() {
         paid: paidNum,
         remaining,
       },
-    });
+    }, { allowShortage });
     // لو ضفنا الحساب السابق، نصفّي الفواتير القديمة (الدين بقى متسجل هنا)
     if (debtAdd > 0) settleCustomerDebt(customerName, inv.number, inv.id);
     localStorage.removeItem(DRAFT_KEY); // الفاتورة اتحفظت رسمي — المسودة خلصت
@@ -1001,7 +1010,7 @@ export default function PosPage() {
                     )}
                     <td className="total-cell">
                       {num(lineTotal(effectiveRows[i]), ar)}
-                      {shortStock(r) && <div className="red-text" style={{ fontSize: 11 }}>{effectiveRows[i].qty > 0 ? `متاح: ${num(effectiveRows[i].qty, ar)}` : 'غير متوفر — غير محسوب'}</div>}
+                      {shortStock(r) && <div className="red-text" style={{ fontSize: 11 }}>{shortStock(r).missing ? 'راجع تعريف الصنف' : 'رصيد ناقص — السعر محسوب بالكامل'}</div>}
                     </td>
                     <td style={{ textAlign: 'center' }}>
                       <button className="btn-sm btn-red" tabIndex={-1} onClick={() => removeRow(i)}>✕</button>
@@ -1104,7 +1113,7 @@ export default function PosPage() {
           </div>
 
           <div className="box" style={{ display: 'grid', gap: 8 }}>
-            {!saved && stockPlan.issues.length > 0 && <div className="red-text" role="alert" style={{ fontWeight: 700 }}>⚠️ {stockPlan.issues.length} سطر غير متوفر بالكامل — الإجمالي للمتاح فقط. راجع الكميات قبل الحفظ.</div>}
+            {!saved && stockPlan.issues.length > 0 && <div className="red-text" role="alert" style={{ fontWeight: 700 }}>⚠️ {stockPlan.issues.length} سطر رصيده غير كافٍ أو يحتاج مراجعة — الكميات المسجلة للأصناف المعروفة محسوبة بالكامل.</div>}
             {!saved ? (
               <>
                 <button className="btn-accent" style={{ justifyContent: 'center', fontSize: 16, padding: '12px' }} onClick={() => save(true)}>
