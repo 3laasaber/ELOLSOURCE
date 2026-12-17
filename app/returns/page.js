@@ -1,6 +1,7 @@
 'use client';
 // مرتجع بيع: اختار الفاتورة الأصلية وحدد الكميات — المخزون بيرجع والحساب بيتخصم تلقائياً
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { returnRows, roundMoney } from '@/lib/accounting';
 import { useRouter } from 'next/navigation';
 import {
   listInvoices,
@@ -21,6 +22,7 @@ export default function ReturnsPage() {
   const [retQty, setRetQty] = useState({}); // كميات المرتجع
   const [reason, setReason] = useState('');
   const [toast, setToast] = useState('');
+  const saving = useRef(false);
 
   useEffect(() => {
     setSettings(getSettings());
@@ -30,7 +32,8 @@ export default function ReturnsPage() {
   }, []);
 
   function pick(inv) {
-    if (!inv) return;
+    if (!inv || inv.type === 'مرتجع') return;
+    saving.current = false;
     setSource(inv);
     setRetQty({});
     setQ('');
@@ -43,40 +46,30 @@ export default function ReturnsPage() {
     ? invoices.filter((i) => String(i.number).includes(q) || (i.customer?.name || '').includes(q)).slice(0, 8)
     : [];
 
-  // كميات اترجعت قبل كده من نفس الفاتورة
-  function alreadyReturned(code) {
-    return listInvoices()
-      .filter((r) => r.type === 'مرتجع' && r.refNumber === source?.number)
-      .reduce((s, r) => s + (r.items || []).filter((it) => it.code === code).reduce((x, it) => x + (Number(it.qty) || 0), 0), 0);
-  }
-
-  const retItems = source
-    ? (source.items || [])
-        .map((it) => {
-          const max = (Number(it.qty) || 0) - alreadyReturned(it.code);
-          const qty = Math.min(Number(retQty[it.code]) || 0, max);
-          return { ...it, max, retQty: qty, retTotal: qty * (Number(it.price) || 0) };
-        })
-    : [];
-  const retTotal = retItems.reduce((s, it) => s + it.retTotal, 0);
+  const retItems = source ? returnRows(source, listInvoices(), retQty) : [];
+  const retTotal = roundMoney(retItems.reduce((s,it)=>s+it.retTotal,0));
 
   function save() {
-    const items = retItems
-      .filter((it) => it.retQty > 0)
-      .map((it) => ({
-        code: it.code,
-        name: it.name,
-        qty: it.retQty,
-        stockQty: it.stockQty ? (it.stockQty / it.qty) * it.retQty : it.retQty,
-        price: it.price,
-        total: it.retTotal,
-        notes: '',
-      }));
-    if (!items.length) { setToast('⚠️ حدد كمية مرتجعة لصنف واحد على الأقل'); setTimeout(() => setToast(''), 3000); return; }
-
-    // المرتجع بيتخصم من آجل العميل الأول — والباقي كاش يترد له
+    if (saving.current || !source) return;
+    const latest = getInvoice(source.id);
+    if (!latest || latest.type === 'مرتجع' || latest.updated_at !== source.updated_at) {
+      setToast('⚠️ الفاتورة اتغيرت — اختارها من جديد'); return;
+    }
+    if (['فيزا','محفظة إلكترونية'].includes(latest.payment)) {
+      setToast('⚠️ مرتجع الدفع الإلكتروني يحتاج تسجيل طريقة رد المبلغ مع المحاسب'); return;
+    }
+    const fresh = returnRows(latest, listInvoices(), retQty);
+    if (fresh.some((it,i)=>it.retQty !== retItems[i]?.retQty || it.retTotal !== retItems[i]?.retTotal)) {
+      setToast('⚠️ الكمية المتاحة للمرتجع اتغيرت — راجع الفاتورة'); return;
+    }
+    const items = fresh.filter(it=>it.retQty>0).map(it=>({
+      code:it.code,name:it.name,qty:it.retQty,stockQty:it.returnStockQty,
+      price:it.refundUnit,total:it.retTotal,notes:'',sourceLine:it.sourceLine,
+      ...(it.costAtSale != null ? {costAtSale:it.costAtSale}:{}),
+    }));
+    if (!items.length) { setToast('⚠️ حدد كمية مرتجعة'); return; }
+    saving.current = true;
     const { credited, cashRefund, applied } = applyReturnCredit(source.customer?.name, retTotal, source.id);
-
     const inv = saveInvoice({
       number: nextInvoiceNumber(),
       date: todayISO(),
@@ -127,18 +120,18 @@ export default function ReturnsPage() {
             </thead>
             <tbody>
               {retItems.map((it) => (
-                <tr key={it.code}>
+                <tr key={it.sourceLine}>
                   <td className="num" style={{ textAlign: 'center' }}>{it.code}</td>
                   <td style={{ padding: '6px 8px' }}>{it.name}</td>
                   <td style={{ textAlign: 'center' }}>{num(it.qty, ar)}</td>
                   <td style={{ textAlign: 'center' }} className="muted">{num(it.qty - it.max, ar)}</td>
                   <td>
                     <input className="num" type="number" min="0" max={it.max} step="any"
-                      value={retQty[it.code] || ''}
-                      onChange={(e) => setRetQty({ ...retQty, [it.code]: Math.min(Number(e.target.value) || 0, it.max) })}
+                      value={retQty[it.sourceLine] || ''}
+                      onChange={(e) => setRetQty({ ...retQty, [it.sourceLine]: Math.max(0, Math.min(Number(e.target.value) || 0, it.max)) })}
                       disabled={it.max <= 0} placeholder={it.max <= 0 ? 'اترجع كله' : `حتى ${it.max}`} />
                   </td>
-                  <td style={{ textAlign: 'center' }}>{num(it.price, ar)}</td>
+                  <td style={{ textAlign: 'center' }}>{num(it.refundUnit, ar)}</td>
                   <td className="total-cell">{num(it.retTotal, ar)}</td>
                 </tr>
               ))}
@@ -151,7 +144,7 @@ export default function ReturnsPage() {
             </label>
             <div style={{ display: 'flex', gap: 12, alignItems: 'center', justifyContent: 'flex-end' }}>
               <b style={{ fontSize: 18 }} className="red-text">قيمة المرتجع: {num(retTotal, ar)} {settings.currency}</b>
-              <button className="btn-accent" onClick={save} disabled={retTotal <= 0}>↩️ تسجيل وطباعة المرتجع</button>
+              <button className="btn-accent" onClick={save} disabled={!retItems.some(it=>it.retQty>0)}>↩️ تسجيل وطباعة المرتجع</button>
             </div>
           </div>
         </div>

@@ -1,4 +1,5 @@
 'use client';
+import { goodsRevenue, allocatedRevenue, itemCost, merchandiseProfit } from '@/lib/accounting';
 // 🧠 مركز الذكاء — بيحلّل كل بيانات المحل ويطلّع توصيات عملية تزوّد المكسب وتمنع الخسارة
 import { useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
@@ -39,17 +40,18 @@ export default function InsightsPage() {
       const nm = inv.customer?.name;
       if (nm && nm !== 'نقدي' && sign > 0) {
         custLast[nm] = Math.max(custLast[nm] || 0, t);
-        custTotal[nm] = (custTotal[nm] || 0) + (inv.totals?.net || 0);
+        custTotal[nm] = (custTotal[nm] || 0) + goodsRevenue(inv);
       }
-      for (const it of inv.items || []) {
+      const revenue = allocatedRevenue(inv);
+      for (const [idx, it] of (inv.items || []).entries()) {
         const c = String(it.code);
-        const q = Number(it.qty) || 0;
+        const q = Number(it.stockQty ?? it.qty) || 0;
         if (sign > 0 && now - t <= 30 * DAY) sold30[c] = (sold30[c] || 0) + q;
         if (sign > 0 && now - t <= 60 * DAY) sold60[c] = (sold60[c] || 0) + q;
         if (sign > 0) lastSold[c] = Math.max(lastSold[c] || 0, t);
         const key = c + '|' + it.name;
         profitByItem[key] = profitByItem[key] || { code: c, name: it.name, profit: 0, qty: 0 };
-        profitByItem[key].profit += sign * ((Number(it.price) || 0) - (costByCode[c] || 0)) * q;
+        profitByItem[key].profit += sign * (revenue[idx] - itemCost(it, costByCode));
         profitByItem[key].qty += sign * q;
       }
     }

@@ -1,4 +1,5 @@
 'use client';
+import { goodsRevenue, allocatedRevenue, itemCost, merchandiseProfit } from '@/lib/accounting';
 // 📗 كشف الأرباح والخسائر — مبيعات ناقص تكلفة ناقص مصروفات = صافي الربح، شهرياً وجاهز للطباعة
 import { useEffect, useMemo, useState } from 'react';
 import { listInvoices, listProducts, listExpenses, getSettings } from '@/lib/db';
@@ -43,10 +44,10 @@ export default function PnlPage() {
     for (const inv of invoices) {
       if (monthKey(inv.date) !== month) continue;
       const sign = inv.type === 'مرتجع' ? -1 : 1;
-      if (sign < 0) returns += inv.totals?.net || 0; else invCount++;
-      sales += sign * (inv.totals?.net || 0);
+      if (sign < 0) returns += goodsRevenue(inv); else invCount++;
+      sales += sign * goodsRevenue(inv);
       for (const it of inv.items || []) {
-        cogs += sign * (costByCode[String(it.code)] || 0) * (Number(it.stockQty ?? it.qty) || 0);
+        cogs += sign * itemCost(it, costByCode);
       }
     }
     const expRows = expenses.filter((e) => monthKey(e.date) === month);
