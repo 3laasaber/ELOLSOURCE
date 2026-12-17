@@ -24,6 +24,7 @@ import { buildMessage, invoiceLink, waMeLink, gatewaySend, gatewayStatus, notify
 import { confirmBox, promptBox } from '@/lib/ui';
 import { buildFreq } from '@/lib/search';
 import { planSaleRows, assertSaleStock, saleLineTotal, saleTotals } from '@/lib/saleStock';
+import { paymentAmounts, isNamedCustomer } from '@/lib/salePayment';
 import ProductPicker from '@/components/ProductPicker';
 import BarcodeScanner from '@/components/BarcodeScanner';
 
@@ -308,8 +309,9 @@ export default function PosPage() {
     setExtraDisc(Math.max(0, Math.round((goodsBefore - a) * 100) / 100));
   }
   const agreedValue = goodsNet;
-  const paidNum = paid === '' ? (payment === 'نقدي' ? net : 0) : Number(paid) || 0;
-  const remaining = net - paidNum;
+  const paymentCalc = paymentAmounts(net, payment, paid);
+  const paidNum = paymentCalc.paid;
+  const remaining = paymentCalc.remaining;
 
   function updateRow(i, patch) {
     setRows((prev) => {
@@ -506,6 +508,16 @@ export default function PosPage() {
         };
       });
     if (!items.length && !debtAdd) { showToast('⚠️ أضف صنف واحد على الأقل'); return; }
+    if (!paymentCalc.valid) { showToast('⛔ أدخل مبلغ مدفوع صحيح'); return; }
+    if (paymentCalc.shortage > 0) {
+      warnBeep();
+      showToast(`⛔ المدفوع أقل من الإجمالي بـ ${num(paymentCalc.shortage, ar)} — سدّد المبلغ أو اختر آجل صراحة`);
+      return;
+    }
+    if (payment === 'آجل' && !isNamedCustomer(customerName)) {
+      showToast('⛔ لا يمكن تسجيل آجل على عميل نقدي غير محدد — اختر اسم العميل');
+      return;
+    }
 
     // تحذير: أصناف باعت تحت الحد الأدنى — تأكيد قبل الحفظ
     const under = rows.filter((r) => (r.code || r.name) && Number(r.qty) > 0 && belowMin(r));
@@ -718,7 +730,7 @@ export default function PosPage() {
     setCustomerPhone(inv.customer?.phone || '');
     setRep(inv.rep || '');
     setExtraDisc(Math.max(0, (Number(inv.totals?.discount) || 0) - lineD));
-    setPaid(String(inv.totals?.paid ?? ''));
+    setPaid((inv.payment || 'نقدي') !== 'آجل' && Number(inv.totals?.remaining || 0) === 0 && Number(inv.totals?.paid) >= Number(inv.totals?.net) ? '' : String(inv.totals?.paid ?? ''));
     setPrevDebt(Number(inv.totals?.prevBalance) || 0);
     setIncludeDebt((Number(inv.totals?.prevBalance) || 0) > 0);
     showToast(`📖 فتحنا الفاتورة رقم ${inv.number} — اقراها وعدّل عليها براحتك`);
@@ -801,7 +813,7 @@ export default function PosPage() {
             </label>
             <label className="field">
               <span>نوع الدفع</span>
-              <select value={payment} onChange={(e) => setPayment(e.target.value)}>
+              <select value={payment} onChange={(e) => { setPayment(e.target.value); setPaid(''); }}>
                 <option>نقدي</option>
                 <option>آجل</option>
                 <option>فيزا</option>
@@ -1058,14 +1070,15 @@ export default function PosPage() {
                 data-k="paid"
                 type="number" min="0" step="any"
                 style={{ width: 110, textAlign: 'center' }}
-                value={paid === '' ? paidNum : paid}
+                value={paid === '' ? paymentCalc.tendered : paid}
                 onChange={(e) => setPaid(e.target.value)}
               />
             </div>
             <div className="row">
-              <span>{remaining >= 0 ? 'الباقي آجل على العميل' : 'الباقي للعميل'}</span>
-              <b className={remaining > 0 ? 'red-text' : 'green-text'}>{num(Math.abs(remaining), ar)}</b>
+              <span>{paymentCalc.shortage > 0 ? 'مبلغ ناقص — لا يُسجّل آجل' : payment === 'آجل' && remaining > 0 ? 'الباقي آجل على العميل' : paymentCalc.change > 0 ? 'الباقي للعميل' : 'المتبقي'}</span>
+              <b className={remaining > 0 || paymentCalc.shortage > 0 ? 'red-text' : 'green-text'}>{num(paymentCalc.shortage || remaining || paymentCalc.change, ar)}</b>
             </div>
+            {payment !== 'آجل' && paymentCalc.shortage === 0 && <small className="green-text">مدفوع بالكامل — لا توجد مديونية</small>}
           </div>
 
           <div className="box" style={{ display: 'grid', gap: 8 }}>
