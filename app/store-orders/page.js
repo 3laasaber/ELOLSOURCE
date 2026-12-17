@@ -43,7 +43,6 @@ export default function StoreOrdersPage() {
 
   async function convert(o) {
     // بنحوّل الطلب لفاتورة بيع في شاشة البيع (بتتملى تلقائياً)
-    await setStoreOrderStatus(o.id, 'اتحول لفاتورة');
     sessionStorage.setItem('saqqa_store_order', JSON.stringify(o));
     router.push('/pos?storeOrder=' + o.id);
   }
@@ -74,7 +73,8 @@ export default function StoreOrdersPage() {
       confirmText: 'استلمت — اعمل السند',
     });
     if (!ok) return;
-    savePayment({
+    try { savePayment({
+      sourceOrderId: o.id,
       number: nextPaymentNumber(),
       date: todayISO(),
       customerName: o.trader?.name || '',
@@ -82,7 +82,7 @@ export default function StoreOrdersPage() {
       method: 'نقدي',
       notes: `تحصيل المندوب ${o.rep || ''}${o.notes ? ' — ' + o.notes : ''}`.trim(),
       cashier: getCashierName(),
-    });
+    }); } catch (e) { await confirmBox({ title:'تعذر اعتماد التحصيل', message:e.message, confirmText:'موافق' }); return; }
     await setStoreOrderStatus(o.id, 'اتعمل سند قبض');
     reload();
   }

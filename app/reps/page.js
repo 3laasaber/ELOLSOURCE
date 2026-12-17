@@ -53,7 +53,7 @@ export default function RepsPage() {
     if (val === null) return;
     const amount = Number(val) || 0;
     if (amount <= 0) return;
-    savePayment({
+    try { savePayment({
       number: nextPaymentNumber(),
       date: todayISO(),
       customerName: inv.customer?.name,
@@ -64,7 +64,7 @@ export default function RepsPage() {
       targetInvoiceId: inv.id,
       debtBefore: remaining,
       debtAfter: Math.max(0, remaining - amount),
-    });
+    }); } catch (e) { showToast('⛔ ' + e.message); return; }
     // تحديث حالة الفاتورة
     const updated = listInvoices().find((x) => x.id === inv.id);
     if (updated) {

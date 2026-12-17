@@ -17,6 +17,7 @@ import {
   getRole,
   getCashierName,
   listReps,
+  setStoreOrderStatus,
 } from '@/lib/db';
 import { verifyAdminPassword } from '@/lib/auth';
 import { num, todayISO, fmtDate, normalizePhone } from '@/lib/format';
@@ -83,6 +84,7 @@ export default function PosPage() {
   const [prevDebt, setPrevDebt] = useState(0); // مديونية العميل السابقة
   const [includeDebt, setIncludeDebt] = useState(false); // إضافتها للفاتورة
   const [saved, setSaved] = useState(null);
+  const [sourceOrderId, setSourceOrderId] = useState('');
   const [toast, setToast] = useState('');
   const [scanning, setScanning] = useState(false); // كاميرا الباركود
   const [isMobile, setIsMobile] = useState(false); // موبايل؟ (عشان الكاميرا)
@@ -137,6 +139,7 @@ export default function PosPage() {
       if (soId) {
         const o = JSON.parse(sessionStorage.getItem('saqqa_store_order') || 'null');
         if (o && o.id === soId) {
+          setSourceOrderId(soId);
           setRows([
             ...(o.items || []).map((it) => ({ code: it.code || '', name: it.name, qty: it.qty, price: it.price, disc: 0, notes: '', unit: '' })),
             emptyRow(),
@@ -159,6 +162,7 @@ export default function PosPage() {
         setCustomerName(d.customerName || '');
         setCustomerPhone(d.customerPhone || '');
         setPayment(d.payment || 'نقدي');
+        setSourceOrderId(d.sourceOrderId || '');
         setRep(d.rep || '');
         setExtraDisc(d.extraDisc || 0);
         setPaid(d.paid ?? '');
@@ -180,10 +184,10 @@ export default function PosPage() {
     try {
       localStorage.setItem(
         DRAFT_KEY,
-        JSON.stringify({ rows, number, payment, customerName, customerPhone, extraDisc, paid, rep, editingId: editingInv?.id })
+        JSON.stringify({ rows, number, payment, customerName, customerPhone, extraDisc, paid, rep, sourceOrderId, editingId: editingInv?.id })
       );
     } catch {}
-  }, [rows, number, payment, customerName, customerPhone, extraDisc, paid, rep, saved, settings, editingInv]);
+  }, [rows, number, payment, customerName, customerPhone, extraDisc, paid, rep, saved, settings, editingInv, sourceOrderId]);
 
   // سكانر الباركود USB/بلوتوث: بيكتب بسرعة عالية وينهي بـ Enter — بنلتقطه من أي مكان في الشاشة
   useEffect(() => {
@@ -234,7 +238,7 @@ export default function PosPage() {
     window.addEventListener('keydown', onFn);
     return () => window.removeEventListener('keydown', onFn);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [saved, rows, products, customers, settings, role, customerName, customerPhone, payment, paid, extraDisc, rep, editingInv, canDisc, includeDebt, prevDebt]);
+  }, [saved, rows, products, customers, settings, role, customerName, customerPhone, payment, paid, extraDisc, rep, editingInv, canDisc, includeDebt, prevDebt, sourceOrderId]);
 
   // تنبيه المديونية عند اختيار العميل — بيتعطل لحظة فتح فاتورة محفوظة عشان قيمها المسجلة متتمسحش
   useEffect(() => {
@@ -461,6 +465,16 @@ export default function PosPage() {
   }
 
   async function saveChecked(andPrint) {
+    if (sourceOrderId && !editingInv) {
+      const existing = listInvoices().find(x=>x.sourceOrderId===sourceOrderId);
+      if (existing) {
+        try { await setStoreOrderStatus(sourceOrderId, 'اتحول لفاتورة'); } catch {}
+        setSaved(existing); localStorage.removeItem(DRAFT_KEY);
+        showToast('الطلب ده اتحفظ قبل كده — فتحنا الفاتورة الموجودة');
+        if (andPrint) router.push('/print/'+existing.id);
+        return;
+      }
+    }
     const latest = listProducts();
     const previous = editingInv ? getInvoice(editingInv.id) : null;
     if (editingInv && (!previous || previous.updated_at !== editingInv.updated_at)) {
@@ -620,6 +634,7 @@ export default function PosPage() {
     }
 
     const inv = saveInvoice({
+      ...(sourceOrderId ? { sourceOrderId } : {}),
       number,
       date: todayISO(),
       type: 'بيع',
@@ -650,6 +665,10 @@ export default function PosPage() {
     setProducts(listProducts());
     setCustomers(listCustomers());
     showToast(`✅ تم حفظ الفاتورة رقم ${inv.number}`);
+    if (sourceOrderId) {
+      try { if (!(await setStoreOrderStatus(sourceOrderId, 'اتحول لفاتورة'))) showToast('الفاتورة اتحفظت — تحديث حالة الطلب لم يتم'); }
+      catch { showToast('الفاتورة اتحفظت — تحديث حالة الطلب لم يتم'); }
+    }
 
     // إشعار الأدمن بالفواتير الكبيرة
     if (net >= (Number(settings.alerts?.bigInvoice) || Infinity)) {
@@ -684,6 +703,8 @@ export default function PosPage() {
   }
 
   function newInvoice() {
+    if (savingRef.current) return;
+    setSourceOrderId('');
     localStorage.removeItem(DRAFT_KEY);
     setRows([emptyRow()]);
     setCustomerName('');
@@ -704,6 +725,7 @@ export default function PosPage() {
 
   // فتح فاتورة محفوظة جوه شاشة البيع نفسها — تقراها وتضيف عليها وتعدلها عادي زي البرنامج القديم
   function loadInvoice(inv, pos, total) {
+    setSourceOrderId('');
     const its = (inv.items || []).map((it) => {
       const p = products.find((x) => String(x.code) === String(it.code));
       const unit = it.unit || '';

@@ -87,7 +87,8 @@ export default function PaymentsPage() {
     const amt = Number(amount) || 0;
     if (!customerName) { showToast('⚠️ اختر العميل'); return; }
     if (amt <= 0) { showToast('⚠️ أدخل المبلغ'); return; }
-    const p = savePayment({
+    let p;
+    try { p = savePayment({
       number: nextPaymentNumber(),
       date: todayISO(),
       customerName,
@@ -97,7 +98,7 @@ export default function PaymentsPage() {
       notes,
       debtBefore: debt,
       debtAfter: Math.max(0, debt - amt),
-    });
+    }); } catch (e) { showToast('⛔ ' + e.message); return; }
     setSaved(p);
     setDebt(customerDebt(customerName));
     reload();
