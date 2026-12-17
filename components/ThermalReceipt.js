@@ -35,10 +35,9 @@ export default function ThermalReceipt({ invoice, settings, qrDataUrl }) {
       </table>
 
       <div className="th-hr" />
-      <div className="th-row"><span>الإجمالي</span><b>{num(t.subtotal ?? 0, ar)} {cur}</b></div>
       {(t.discount || 0) > 0 && <div className="th-row"><span>الخصم</span><span>{num(t.discount, ar)}</span></div>}
       {(t.prevBalance || 0) > 0 && <div className="th-row"><span>حساب سابق</span><span>{num(t.prevBalance, ar)}</span></div>}
-      <div className="th-row th-total"><span>الصافي</span><b>{num(t.net ?? 0, ar)} {cur}</b></div>
+      <div className="th-row th-total"><span>الإجمالي</span><b>{num(t.net ?? 0, ar)} {cur}</b></div>
       {(t.paid || 0) > 0 && <div className="th-row"><span>المدفوع</span><span>{num(t.paid, ar)}</span></div>}
       {(t.remaining || 0) > 0 && <div className="th-row"><span>المتبقي</span><b>{num(t.remaining, ar)} {cur}</b></div>}
 
