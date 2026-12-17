@@ -35,7 +35,7 @@ function paginate(items, rowHeights, overhead, summaryHeight, budget, limit) {
   return pages;
 }
 
-export default function InvoiceDoc({ invoice, settings, qrDataUrl, storeInfo, paper = 'a4', customerCopy = false }) {
+export default function InvoiceDoc({ invoice, settings, qrDataUrl, storeInfo, paper = 'a4' }) {
   const ar = settings.arabicDigits;
   const opt = settings.invoice || {};
   const items = invoice.items || [];
@@ -220,7 +220,6 @@ export default function InvoiceDoc({ invoice, settings, qrDataUrl, storeInfo, pa
         return (
           <div className={`a4 invoice-compact ${paper === 'a5' ? 'half' : ''} ${last ? '' : 'a4-break'}`} key={pi}>
             <div className="inv-outer" style={{ position: "relative" }}>
-              {customerCopy && <div aria-label="نسخة العميل" style={{ position: "absolute", top: "48%", left: "50%", transform: "translate(-50%, -50%) rotate(-25deg)", fontSize: paper === "a5" ? 38 : 52, fontWeight: 700, opacity: 0.15, color: "#000", pointerEvents: "none", whiteSpace: "nowrap", zIndex: 1 }}>نسخة العميل</div>}
               <Header />
               {renderItems(pageItems, start)}
 

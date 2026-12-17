@@ -2,7 +2,7 @@
 // إيصال حراري 80mm — عمود واحد مضغوط لطابعة الكاشير الصغيرة
 import { num, fmtDate, fmtTime } from '@/lib/format';
 
-export default function ThermalReceipt({ invoice, settings, qrDataUrl, customerCopy = false }) {
+export default function ThermalReceipt({ invoice, settings, qrDataUrl }) {
   if (!invoice || !settings) return null;
   const ar = settings.arabicDigits;
   const t = invoice.totals || {};
@@ -14,7 +14,6 @@ export default function ThermalReceipt({ invoice, settings, qrDataUrl, customerC
   return (
     <div className="thermal-receipt">
       <div className="th-center th-big">{settings.companyName}</div>
-      {customerCopy && <div className="th-center" style={{ fontWeight: 700, border: "1px dashed #000", margin: "4px 0", padding: 2 }}>نسخة العميل</div>}
       {settings.phones && <div className="th-center th-sm">{settings.phones}</div>}
       <div className="th-hr" />
       <div className="th-row"><span>فاتورة رقم</span><b>{num(invoice.number, ar)}</b></div>

@@ -6,6 +6,7 @@ import {
 } from '@/lib/db';
 import { num, fmtDate } from '@/lib/format';
 import { confirmBox } from '@/lib/ui';
+import { assertSaleStock } from '@/lib/saleStock';
 import ProductPicker from '@/components/ProductPicker';
 
 const emptyRow = () => ({ code: '', name: '', qty: 1, cost: '' });
@@ -46,19 +47,17 @@ export default function PurchaseReturnsPage() {
   async function save() {
     const items = rows.filter((r) => r.code && Number(r.qty) > 0);
     if (!supplier || !items.length) return;
-    const short = items.filter((r) => {
-      const p = products.find((x) => String(x.code) === String(r.code));
-      return p && Number(r.qty) > (Number(p.stock) || 0);
-    });
+    try { assertSaleStock(items, listProducts()); } catch (e) { setMsg('⛔ ' + e.message); return; }
     const ok = await confirmBox({
-      title: '↩️ مرتجع مشتريات', icon: '↩️', danger: short.length > 0,
+      title: '↩️ مرتجع مشتريات', icon: '↩️', danger: false,
       message: `ترجّع ${items.length} صنف لـ ${supplier} بقيمة ${num(total)} ${cur}؟\nالكمية هتخرج من المخزون وتتخصم من حساب المورد.`
-        + (short.length ? `\n\n⚠️ فيه ${short.length} صنف الكمية فيه أكبر من الموجود — المخزون هينزل بالسالب.` : ''),
       confirmText: 'سجّل المرتجع',
     });
     if (!ok) return;
     const sp = suppliers.find((s) => s.name === supplier);
-    const row = savePurchaseReturn({ supplier: { name: supplier, phone: sp?.phone }, items, notes });
+    let row;
+    try { row = savePurchaseReturn({ supplier: { name: supplier, phone: sp?.phone }, items, notes }); } catch (e) { setMsg('⛔ ' + e.message); return; }
+    if (!row) return;
     setRows([emptyRow()]); setNotes('');
     reload();
     setMsg(`✅ مرتجع رقم ${row.number} بـ ${num(row.total)} ${cur}`

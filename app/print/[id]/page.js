@@ -1,6 +1,5 @@
 'use client';
 import { useEffect, useRef, useState } from 'react';
-import { flushSync } from 'react-dom';
 import { useParams, useSearchParams, useRouter } from 'next/navigation';
 import QRCode from 'qrcode';
 import { getInvoice, getSettings, listInvoices } from '@/lib/db';
@@ -19,17 +18,7 @@ export default function PrintPage() {
   const [qr, setQr] = useState('');
   const [storeQr, setStoreQr] = useState('');
   const [paper, setPaper] = useState('a4');
-  const [customerCopy, setCustomerCopy] = useState(false);
-  const printedIds = useRef(new Set());
   const printing = useRef(false);
-  function wasPrinted(invoiceId) {
-    if (printedIds.current.has(invoiceId)) return true;
-    try { return localStorage.getItem('saqqa_printed_' + invoiceId) === '1'; } catch { return false; }
-  }
-  function markPrinted(invoiceId) {
-    printedIds.current.add(invoiceId);
-    try { localStorage.setItem('saqqa_printed_' + invoiceId, '1'); } catch {}
-  }
   const [nav, setNav] = useState({ first: null, prev: null, next: null, last: null, pos: 0, total: 0 });
 
   useEffect(() => {
@@ -37,7 +26,6 @@ export default function PrintPage() {
     const s = getSettings();
     setInvoice(inv);
     setSettings(s);
-    setCustomerCopy(wasPrinted(id));
     // التنقل بين الفواتير بالترتيب: يمين = السابقة، شمال = التالية
     const all = listInvoices().sort((a, b) => (a.number || 0) - (b.number || 0));
     const idx = all.findIndex((x) => x.id === id);
@@ -71,18 +59,13 @@ export default function PrintPage() {
   async function doPrint() {
     if (!invoice || printing.current) return;
     printing.current = true;
-    const invoiceId = invoice.id;
     try {
       await document.fonts?.ready;
       await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-      flushSync(() => setCustomerCopy(wasPrinted(invoiceId)));
       if (window.electronAPI?.print) {
-        const ok = await window.electronAPI.print(settings?.printerName || '');
-        if (ok) markPrinted(invoiceId);
+        await window.electronAPI.print(settings?.printerName || '');
       } else {
-        // المتصفح لا يوضح إذا ألغى المستخدم نافذة الطباعة.
         window.print();
-        markPrinted(invoiceId);
       }
     } finally {
       printing.current = false;
@@ -150,11 +133,11 @@ export default function PrintPage() {
       {paper === 'thermal' ? (
         <>
           <style>{`@media print { @page { size: 80mm auto; margin: 0; } body { background: #fff; } }`}</style>
-          <ThermalReceipt invoice={invoice} settings={settings} qrDataUrl={qr} customerCopy={customerCopy} />
+          <ThermalReceipt invoice={invoice} settings={settings} qrDataUrl={qr} />
         </>
       ) : (
         <>
-          <InvoiceDoc invoice={invoice} settings={settings} qrDataUrl={qr} paper={paper} customerCopy={customerCopy}
+          <InvoiceDoc invoice={invoice} settings={settings} qrDataUrl={qr} paper={paper}
             storeInfo={settings.store?.showOnInvoice !== false ? {
               qr: storeQr,
               link: (settings.publicBaseUrl || (typeof window !== 'undefined' ? window.location.origin : '')).replace(/\/$/, '') + '/store',
