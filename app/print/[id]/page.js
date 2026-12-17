@@ -43,8 +43,8 @@ export default function PrintPage() {
       let saved = '';
       try { saved = localStorage.getItem('saqqa_paper') || ''; } catch {}
       setPaper(saved === 'thermal' ? 'thermal' : (inv.items || []).length <= SHORT_LIMIT ? 'a5' : 'a4');
-      const link = invoiceLink(s, inv.id);
-      if (link) QRCode.toDataURL(link, { margin: 0, width: 120 }).then(setQr).catch(() => {});
+      // QR ثابت لقناة تليجرام السقا على الفاتورة المطبوعة.
+      QRCode.toDataURL('https://t.me/saberalsaka', { margin: 4, width: 240 }).then(setQr).catch(() => {});
       // QR ولينك المتجر — بيتطبع على الفاتورة عشان العميل يطلب أونلاين بسعره
       if (s.store?.showOnInvoice !== false) {
         const base = s.publicBaseUrl || (typeof window !== 'undefined' ? window.location.origin : '');
