@@ -6,8 +6,8 @@ import { getInvoice, getSettings, listInvoices } from '@/lib/db';
 import { invoiceLink, waMeLink, buildMessage } from '@/lib/wa';
 import InvoiceDoc from '@/components/InvoiceDoc';
 import ThermalReceipt from '@/components/ThermalReceipt';
+import { invoiceLayout } from '@/lib/invoiceLayout';
 
-const SHORT_LIMIT = 8; // فاتورة ≤ 8 أصناف بتتطبع على نص ورقة A4
 
 export default function PrintPage() {
   const { id } = useParams();
@@ -43,7 +43,8 @@ export default function PrintPage() {
       // — وإلا فاتورة قصيرة → نص ورقة، وطويلة → ورقة كاملة
       let saved = '';
       try { saved = localStorage.getItem('saqqa_paper') || ''; } catch {}
-      setPaper(saved === 'thermal' ? 'thermal' : (inv.items || []).length <= SHORT_LIMIT ? 'a5' : 'a4');
+      const layout = invoiceLayout(s.invoice);
+      setPaper(layout.paperMode !== 'auto' ? layout.paperMode : saved === 'thermal' ? 'thermal' : (inv.items || []).length <= layout.shortLimit ? 'a5' : 'a4');
       // QR ثابت لقناة تليجرام السقا على الفاتورة المطبوعة.
       QRCode.toDataURL('https://t.me/saberalsaka', { margin: 4, width: 240 }).then(setQr).catch(() => {});
       // QR ولينك المتجر — بيتطبع على الفاتورة عشان العميل يطلب أونلاين بسعره

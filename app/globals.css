@@ -1575,3 +1575,35 @@ html[data-theme='dark'] .sync-alert { background: #3b2f0b; color: #fde68a; borde
   }
   .invoice-compact.a4.half > .inv-outer { min-height: 128mm; }
 }
+
+/* Invoice designer: use the same bounded dimensions in preview, measurement and print. */
+.invoice-compact .inv-head {gap:var(--inv-gap,5px);}
+.invoice-compact .inv-head .co .name {font-size:var(--inv-title,19px);}
+.invoice-compact .logo-print {order:var(--inv-logo-order,4);}
+.invoice-compact .logo-print img {max-height:none;}
+.invoice-compact .inv-items td {padding:var(--inv-row-pad,1px) 4px;line-height:var(--inv-line,1.2);border-width:var(--inv-border,1px);}
+.invoice-compact .inv-items th {line-height:var(--inv-line,1.2);background:var(--inv-shade,#e8e8e8);border-width:var(--inv-border,1px);}
+.invoice-compact .inv-foot {font-size:var(--inv-footer,11px);}
+.invoice-compact .inv-foot-phones {text-align:var(--inv-footer-align,center);}
+.invoice-compact.inv-footer-after .inv-foot {margin-top:0;}
+.invoice-measure {width:var(--inv-width,194mm);}
+.invoice-measure .a4 {width:var(--inv-width,194mm);}
+.invoice-designer-grid {display:grid;grid-template-columns:minmax(260px,340px) minmax(0,1fr);gap:16px;align-items:start;}
+.invoice-designer-preview {min-width:0;position:sticky;top:12px;}
+.invoice-designer-preview .inv-preview-wrap {height:680px;overflow:auto;padding:8px;}
+.invoice-designer-preview .inv-preview {transform:none;pointer-events:none;width:100%;zoom:var(--preview-zoom,.65);}
+.invoice-designer-preview .a4 {width:210mm;max-width:none;}
+.invoice-designer-preview .a4.half {min-height:128mm;}
+.invoice-design-section {border:1px solid var(--line);border-radius:8px;padding:10px;margin:5px 0;}
+.invoice-design-section summary {font-weight:700;cursor:pointer;}
+.invoice-design-range {display:grid;gap:4px;margin:8px 0;}
+.invoice-design-range input {width:100%;}
+.invoice-design-column {display:grid;grid-template-columns:1fr 50px 32px 32px;gap:4px;align-items:center;margin:6px 0;}
+@media screen and (max-width:1000px) {.invoice-designer-grid{grid-template-columns:minmax(0,1fr);} .invoice-designer-preview{position:static;} .invoice-designer-preview .inv-preview-wrap{height:500px;}}
+@media print {
+  .invoice-compact.a4 {page:saqqa-invoice;width:var(--inv-width,194mm)!important;max-width:100%;}
+  .invoice-compact.a4 > .inv-outer {min-height:var(--inv-height,276mm);}
+  .invoice-compact.a4.half > .inv-outer {min-height:var(--inv-half,128mm);}
+  .invoice-compact.inv-footer-after > .inv-outer {min-height:0;}
+  .invoice-designer-controls {display:none!important;}
+}
