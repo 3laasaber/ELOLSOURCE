@@ -1614,3 +1614,8 @@ html[data-theme='dark'] .sync-alert { background: #3b2f0b; color: #fde68a; borde
  .invoice-designer-preview .a4.invoice-compact.half {min-height:calc(var(--inv-half,128mm) + 16mm);}
  .invoice-designer-preview .invoice-measure .a4 {width:var(--inv-width,194mm);padding:0;min-height:0;}
 }
+
+/* Small price-tier toggle mirrors the negotiation hand on the opposite side. */
+.haggle-toggle.retail-toggle {left:auto;right:8px;}
+.haggle-toggle.retail-toggle:disabled {cursor:default;opacity:.12;}
+.haggle-toggle.retail-toggle:focus-visible {opacity:.9;outline:2px solid var(--brand);}

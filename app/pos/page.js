@@ -26,6 +26,7 @@ import { confirmBox, promptBox } from '@/lib/ui';
 import { buildFreq } from '@/lib/search';
 import { planSaleRows, assertSaleStock, saleLineTotal, saleTotals } from '@/lib/saleStock';
 import { paymentAmounts, isNamedCustomer } from '@/lib/salePayment';
+import { resolveSaleMode, saleUnitPrice } from '@/lib/salePricing';
 import ProductPicker from '@/components/ProductPicker';
 import BarcodeScanner from '@/components/BarcodeScanner';
 
@@ -75,6 +76,7 @@ export default function PosPage() {
   const [number, setNumber] = useState(0);
   const [payment, setPayment] = useState('نقدي');
   const [cashOnly, setCashOnly] = useState(false);
+  const [saleMode, setSaleMode] = useState('auto');
   const [customerName, setCustomerName] = useState('');
   const [customerPhone, setCustomerPhone] = useState('');
   const [extraDisc, setExtraDisc] = useState(0);
@@ -165,6 +167,8 @@ export default function PosPage() {
         setCustomerPhone(d.customerPhone || '');
         setPayment(getRole() !== 'admin' && localStorage.getItem('saqqa_cash_only_device')==='1' ? 'نقدي' : d.payment || 'نقدي');
         setSourceOrderId(d.sourceOrderId || '');
+        // Preserve legacy draft prices and the previous anonymous-customer retail behavior.
+        setSaleMode(['retail','wholesale','auto'].includes(d.saleMode)?d.saleMode:'retail');
         setRep(d.rep || '');
         setExtraDisc(d.extraDisc || 0);
         setPaid(d.paid ?? '');
@@ -186,10 +190,10 @@ export default function PosPage() {
     try {
       localStorage.setItem(
         DRAFT_KEY,
-        JSON.stringify({ rows, number, payment, customerName, customerPhone, extraDisc, paid, rep, sourceOrderId, editingId: editingInv?.id })
+        JSON.stringify({ rows, number, payment, customerName, customerPhone, extraDisc, paid, rep, saleMode, sourceOrderId, editingId: editingInv?.id })
       );
     } catch {}
-  }, [rows, number, payment, customerName, customerPhone, extraDisc, paid, rep, saved, settings, editingInv, sourceOrderId]);
+  }, [rows, number, payment, customerName, customerPhone, extraDisc, paid, rep, saved, settings, editingInv, sourceOrderId, saleMode]);
 
   // سكانر الباركود USB/بلوتوث: بيكتب بسرعة عالية وينهي بـ Enter — بنلتقطه من أي مكان في الشاشة
   useEffect(() => {
@@ -240,7 +244,7 @@ export default function PosPage() {
     window.addEventListener('keydown', onFn);
     return () => window.removeEventListener('keydown', onFn);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [saved, rows, products, customers, settings, role, customerName, customerPhone, payment, paid, extraDisc, rep, editingInv, canDisc, includeDebt, prevDebt, sourceOrderId, cashOnly]);
+  }, [saved, rows, products, customers, settings, role, customerName, customerPhone, payment, paid, extraDisc, rep, editingInv, canDisc, includeDebt, prevDebt, sourceOrderId, cashOnly, saleMode]);
 
   // تنبيه المديونية عند اختيار العميل — بيتعطل لحظة فتح فاتورة محفوظة عشان قيمها المسجلة متتمسحش
   useEffect(() => {
@@ -335,11 +339,20 @@ export default function PosPage() {
     });
   }
 
-  // السعر حسب نوع العميل: تاجر جملة = سعر البيع · نقدي = سعر النقدي (وإلا سعر البيع لو لسه مش متحدد)
+  // اختيار الجملة/القطاعي مستقل تمامًا عن النقدي/الآجل.
+  const activeSaleMode = resolveSaleMode(saleMode, customers.find(c=>c.name===customerName), cashOnly);
   function priceFor(p, name = customerName) {
-    const c = customers.find((x) => x.name === name);
-    if (c?.priceType === 'تاجر جملة') return Number(p.price) || 0;
-    return Number(p.priceRetail) > 0 ? Number(p.priceRetail) : (Number(p.price) || 0);
+    return saleUnitPrice(p, resolveSaleMode(saleMode, customers.find(c=>c.name===name), cashOnly));
+  }
+  function toggleSaleMode() {
+    if (saved || savingRef.current) return;
+    const next = activeSaleMode === 'retail' ? 'wholesale' : 'retail';
+    setSaleMode(next);
+    setRows(prev=>prev.map(r=>{
+      const p=products.find(x=>String(x.code)===String(r.code));
+      return p && r.unit!=='pack' ? {...r,price:saleUnitPrice(p,next)} : r;
+    }));
+    showToast(next==='retail'?'تم تفعيل أسعار القطاعي':'تم تفعيل أسعار الجملة');
   }
 
   // الحد الأدنى المسموح لبيع الصنف ده (حسب نوع العميل) — 0 يعني مفيش صنف/سعر
@@ -446,8 +459,8 @@ export default function PosPage() {
     setCustomerName(name);
     const c = customers.find((x) => x.name === name);
     if (c && c.phone) setCustomerPhone(c.phone);
-    // إعادة تسعير الأصناف الموجودة حسب نوع العميل (تاجر جملة = سعر البيع · نقدي = سعر النقدي)
-    if (c) {
+    // الاختيار اليدوي يظل ساريًا، وفي الوضع التلقائي نعيد التسعير عند تغيير العميل.
+    if (saleMode === 'auto') {
       setRows((prev) =>
         prev.map((r) => {
           if (r.unit === 'pack') return r;
@@ -618,6 +631,7 @@ export default function PosPage() {
     if (editingInv) {
       const inv = updateInvoice({
         ...editingInv,
+        saleMode: activeSaleMode,
         payment,
         rep: rep.trim(),
         repStatus: rep.trim() ? (editingInv.repStatus || 'مع المندوب') : '',
@@ -650,6 +664,7 @@ export default function PosPage() {
       number,
       date: todayISO(),
       type: 'بيع',
+      saleMode: activeSaleMode,
       payment,
       cashier: getCashierName(), // مين عمل الفاتورة
       rep: rep.trim(),
@@ -717,6 +732,7 @@ export default function PosPage() {
   function newInvoice() {
     if (savingRef.current) return;
     setSourceOrderId('');
+    setSaleMode('auto');
     localStorage.removeItem(DRAFT_KEY);
     setRows([emptyRow()]);
     setCustomerName('');
@@ -738,6 +754,7 @@ export default function PosPage() {
   // فتح فاتورة محفوظة جوه شاشة البيع نفسها — تقراها وتضيف عليها وتعدلها عادي زي البرنامج القديم
   function loadInvoice(inv, pos, total) {
     setSourceOrderId('');
+    setSaleMode(['retail','wholesale'].includes(inv.saleMode) ? inv.saleMode : (customers.find(c=>c.name===inv.customer?.name)?.priceType==='تاجر جملة'?'wholesale':'retail'));
     const its = (inv.items || []).map((it) => {
       const p = products.find((x) => String(x.code) === String(it.code));
       const unit = it.unit || '';
@@ -797,6 +814,9 @@ export default function PosPage() {
   return (
     <div>
       <div className="pos-banner">
+        <button type="button" className={`haggle-toggle retail-toggle ${activeSaleMode==='retail'?'on':''}`}
+          aria-label={activeSaleMode==='retail'?'تبديل إلى أسعار الجملة':'تبديل إلى أسعار القطاعي'}
+          aria-pressed={activeSaleMode==='retail'} disabled={Boolean(saved)} onClick={toggleSaleMode}>✋</button>
         {/* زرار الفصال — مخفي كأنه جزء من الشكل، الكاشير بس اللي يعرفه */}
         {canDisc && (
           <button
