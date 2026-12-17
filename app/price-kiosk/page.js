@@ -24,7 +24,8 @@ export default function PriceKiosk(){
   },[]);
   function scan(e){
     e.preventDefault();const key=code.trim();if(!key){focus();return;}
-    const matches=products.current.filter(p=>p.barcode===key||p.code===key);
+    const byBarcode=products.current.filter(p=>p.barcode===key);
+    const matches=byBarcode.length?byBarcode:products.current.filter(p=>p.code===key);
     const match=matches.length===1?matches[0]:null;
     setResult(match&&Number.isFinite(match.price)&&match.price>0?{price:match.price}:{error:matches.length>1?'باركود مكرر — راجع الموظف':'السعر غير متاح — راجع الموظف'});
     setCode('');focus();clearTimeout(timer.current);timer.current=setTimeout(()=>setResult(null),12000);

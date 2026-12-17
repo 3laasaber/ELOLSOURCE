@@ -56,6 +56,7 @@ export default function ReturnsPage() {
       setToast('⚠️ الفاتورة اتغيرت — اختارها من جديد'); return;
     }
     const electronic = ['فيزا','محفظة إلكترونية'].includes(latest.payment);
+    if (electronic && Number(latest.totals?.remaining)>0) { setToast('⚠️ الفاتورة الإلكترونية عليها متبقي قديم — راجع المحاسب أولًا'); return; }
     if (electronic && !window.confirm('تأكيد أنك رددت المبلغ فعليًا بنفس وسيلة الدفع الإلكترونية؟ البرنامج يسجل العملية ولا ينفذ التحويل البنكي.')) return;
     const fresh = returnRows(latest, listInvoices(), retQty);
     if (fresh.some((it,i)=>it.retQty !== retItems[i]?.retQty || it.retTotal !== retItems[i]?.retTotal)) {

@@ -171,6 +171,7 @@ export default function InvoiceDoc({ invoice, settings, qrDataUrl, storeInfo, pa
                     <div className="tbox shaded">{opt.totalLabel || "الإجمالي"}: {num(t.net ?? 0, ar)} {settings.currency}</div>
                     {opt.showPaid === true && <div className="tbox">المدفوع: {num(t.paid ?? 0, ar)}</div>}
                     {(t.remaining || 0) > 0 && <div className="tbox">المتبقي: {num(t.remaining, ar)}</div>}
+                    {t.electronicRefund > 0 && <div className="tbox">رد إلكتروني ({t.refundMethod}): {num(t.electronicRefund, ar)}</div>}
                     {opt.showQr !== false && qrDataUrl && (
                       <img src={qrDataUrl} alt="QR" width={layout.qrPixels} height={layout.qrPixels}
                         style={{ marginRight: 'auto', border: '1px solid #000' }} />

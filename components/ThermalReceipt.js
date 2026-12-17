@@ -47,6 +47,7 @@ export default function ThermalReceipt({ invoice, settings, qrDataUrl }) {
       <div className="th-row th-total"><span>{opt.totalLabel || "الإجمالي"}</span><b>{num(t.net ?? 0, ar)} {cur}</b></div>
       {(t.paid || 0) > 0 && <div className="th-row"><span>المدفوع</span><span>{num(t.paid, ar)}</span></div>}
       {(t.remaining || 0) > 0 && <div className="th-row"><span>المتبقي</span><b>{num(t.remaining, ar)} {cur}</b></div>}
+      {t.electronicRefund > 0 && <div className="th-row"><span>رد إلكتروني ({t.refundMethod})</span><b>{num(t.electronicRefund,ar)}</b></div>}
 
       {String(invoice.notes || '').trim() && <div className="th-note">ملاحظة: {invoice.notes}</div>}
       {settings.invoice?.footerText && <div className="th-center th-sm" style={{ marginTop: 4 }}>{settings.invoice.footerText}</div>}
