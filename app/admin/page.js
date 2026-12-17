@@ -122,6 +122,8 @@ export default function AdminPage() {
   const [invoiceQr, setInvoiceQr] = useState('');
   const [previewPaper, setPreviewPaper] = useState('a4');
   const [previewZoom, setPreviewZoom] = useState(65);
+  const [cashDevice, setCashDevice] = useState(false);
+  useEffect(()=>{setCashDevice(localStorage.getItem('saqqa_cash_only_device')==='1');},[]);
   const [apkQr, setApkQr] = useState(''); // QR تنزيل تطبيق المندوب
   const [tables, setTables] = useState(null); // فحص جداول السحابة
   const [checking, setChecking] = useState(false);
@@ -573,6 +575,12 @@ export default function AdminPage() {
         </div>
       </div>
 
+      <div className="card">
+        <h3>أجهزة البيع وشاشة الأسعار</h3>
+        <label style={{display:"flex",gap:8,alignItems:"center"}}><input type="checkbox" style={{width:"auto"}} checked={cashDevice} onChange={e=>{const v=e.target.checked;localStorage.setItem("saqqa_cash_only_device",v?"1":"0");setCashDevice(v);}}/> تخصيص هذا الجهاز للبيع النقدي فقط للموظفين</label>
+        <p className="muted">إعداد محلي لهذا المتصفح؛ الأدمن يحتفظ بإمكانية الإدارة. ليس بديلًا عن صلاحيات السيرفر.</p>
+        <a className="btn btn-primary" href="/price-kiosk" target="_blank" rel="noreferrer">فتح شاشة الباركود للعملاء</a>
+      </div>
       <div className="card" style={{ borderTop: '4px solid var(--brand)' }}>
         <h3>🧾 تخصيص شكل فاتورة البيع — والمعاينة بتتغير قدامك فوراً</h3>
         <div className="invoice-designer-grid">

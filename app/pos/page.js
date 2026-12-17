@@ -74,6 +74,7 @@ export default function PosPage() {
   const [rows, setRows] = useState([emptyRow()]);
   const [number, setNumber] = useState(0);
   const [payment, setPayment] = useState('نقدي');
+  const [cashOnly, setCashOnly] = useState(false);
   const [customerName, setCustomerName] = useState('');
   const [customerPhone, setCustomerPhone] = useState('');
   const [extraDisc, setExtraDisc] = useState(0);
@@ -106,6 +107,7 @@ export default function PosPage() {
   useEffect(() => {
     setSettings(getSettings());
     setRole(getRole() || 'cashier');
+    setCashOnly(getRole() !== 'admin' && localStorage.getItem('saqqa_cash_only_device')==='1');
     setProducts(listProducts());
     setCustomers(listCustomers());
     setReps(listReps());
@@ -161,7 +163,7 @@ export default function PosPage() {
         setRows(d.rows?.length ? d.rows : [emptyRow()]);
         setCustomerName(d.customerName || '');
         setCustomerPhone(d.customerPhone || '');
-        setPayment(d.payment || 'نقدي');
+        setPayment(getRole() !== 'admin' && localStorage.getItem('saqqa_cash_only_device')==='1' ? 'نقدي' : d.payment || 'نقدي');
         setSourceOrderId(d.sourceOrderId || '');
         setRep(d.rep || '');
         setExtraDisc(d.extraDisc || 0);
@@ -238,7 +240,7 @@ export default function PosPage() {
     window.addEventListener('keydown', onFn);
     return () => window.removeEventListener('keydown', onFn);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [saved, rows, products, customers, settings, role, customerName, customerPhone, payment, paid, extraDisc, rep, editingInv, canDisc, includeDebt, prevDebt, sourceOrderId]);
+  }, [saved, rows, products, customers, settings, role, customerName, customerPhone, payment, paid, extraDisc, rep, editingInv, canDisc, includeDebt, prevDebt, sourceOrderId, cashOnly]);
 
   // تنبيه المديونية عند اختيار العميل — بيتعطل لحظة فتح فاتورة محفوظة عشان قيمها المسجلة متتمسحش
   useEffect(() => {
@@ -256,7 +258,7 @@ export default function PosPage() {
   const effectiveRows = stockPlan.effective;
   const lineTotal = saleLineTotal;
   const { subtotal, lineDiscs, extra: effectiveExtraDisc, goodsNet } = saleTotals(effectiveRows, extraDisc);
-  const debtAdd = includeDebt ? prevDebt : 0;
+  const debtAdd = !cashOnly && includeDebt ? prevDebt : 0;
   const goodsBefore = Math.max(0, subtotal - lineDiscs);
   const net = Math.round((goodsNet + debtAdd) * 100) / 100;
 
@@ -465,6 +467,7 @@ export default function PosPage() {
   }
 
   async function saveChecked(andPrint) {
+    if (cashOnly && (payment !== 'نقدي' || editingInv)) { showToast('هذا الجهاز مخصص لفواتير البيع النقدي الجديدة فقط'); return; }
     if (sourceOrderId && !editingInv) {
       const existing = listInvoices().find(x=>x.sourceOrderId===sourceOrderId);
       if (existing) {
@@ -769,6 +772,7 @@ export default function PosPage() {
 
   // التنقل بين الفواتير بالأسهم — الفاتورة بتتفتح هنا في الشاشة نفسها
   function gotoInvoice(dir) {
+    if (cashOnly) { showToast('تعديل الفواتير من جهاز الإدارة فقط'); return; }
     const all = listInvoices().slice().sort((a, b) => (a.number || 0) - (b.number || 0));
     if (!all.length) { showToast('مفيش فواتير محفوظة بعد'); return; }
     // لو مش فاتحين فاتورة قديمة يبقى إحنا "بعد" آخر فاتورة (فاتورة جديدة)
@@ -812,7 +816,7 @@ export default function PosPage() {
 
       {/* شريط التنقل بين الفواتير — الفاتورة بتتفتح هنا في الشاشة: تقراها وتضيف عليها وتعدلها */}
       <div className="inv-nav">
-        <span>📁 تصفّح الفواتير:</span>
+        <span>{cashOnly?'جهاز بيع نقدي فقط':'📁 تصفّح الفواتير:'}</span>
         <button title="أول فاتورة" onClick={() => gotoInvoice('first')}>⏮</button>
         <button title="الفاتورة السابقة" onClick={() => gotoInvoice('prev')}>◀ السابقة</button>
         {editingInv && navPos.total > 0 && (
@@ -844,7 +848,7 @@ export default function PosPage() {
             </label>
             <label className="field">
               <span>نوع الدفع</span>
-              <select value={payment} onChange={(e) => { setPayment(e.target.value); setPaid(''); }}>
+              <select value={payment} disabled={cashOnly} onChange={(e) => { setPayment(e.target.value); setPaid(''); }}>
                 <option>نقدي</option>
                 <option>آجل</option>
                 <option>فيزا</option>
@@ -889,7 +893,7 @@ export default function PosPage() {
             </label>
           </div>
 
-          {prevDebt > 0 && !saved && !editingInv && (
+          {!cashOnly && prevDebt > 0 && !saved && !editingInv && (
             <div className={`debt-alert ${includeDebt ? 'ok' : ''}`}>
               {includeDebt ? (
                 <>

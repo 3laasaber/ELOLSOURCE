@@ -55,9 +55,8 @@ export default function ReturnsPage() {
     if (!latest || latest.type === 'مرتجع' || latest.updated_at !== source.updated_at) {
       setToast('⚠️ الفاتورة اتغيرت — اختارها من جديد'); return;
     }
-    if (['فيزا','محفظة إلكترونية'].includes(latest.payment)) {
-      setToast('⚠️ مرتجع الدفع الإلكتروني يحتاج تسجيل طريقة رد المبلغ مع المحاسب'); return;
-    }
+    const electronic = ['فيزا','محفظة إلكترونية'].includes(latest.payment);
+    if (electronic && !window.confirm('تأكيد أنك رددت المبلغ فعليًا بنفس وسيلة الدفع الإلكترونية؟ البرنامج يسجل العملية ولا ينفذ التحويل البنكي.')) return;
     const fresh = returnRows(latest, listInvoices(), retQty);
     if (fresh.some((it,i)=>it.retQty !== retItems[i]?.retQty || it.retTotal !== retItems[i]?.retTotal)) {
       setToast('⚠️ الكمية المتاحة للمرتجع اتغيرت — راجع الفاتورة'); return;
@@ -69,7 +68,7 @@ export default function ReturnsPage() {
     }));
     if (!items.length) { setToast('⚠️ حدد كمية مرتجعة'); return; }
     saving.current = true;
-    const { credited, cashRefund, applied } = applyReturnCredit(source.customer?.name, retTotal, source.id);
+    const { credited, cashRefund, applied } = electronic ? {credited:0,cashRefund:0,applied:[]} : applyReturnCredit(source.customer?.name, retTotal, source.id);
     const inv = saveInvoice({
       number: nextInvoiceNumber(),
       date: todayISO(),
@@ -80,9 +79,9 @@ export default function ReturnsPage() {
       customer: source.customer,
       notes: reason ? `سبب المرتجع: ${reason}` : `مرتجع من فاتورة ${source.number}`,
       items,
-      totals: { subtotal: retTotal, discount: 0, net: retTotal, paid: 0, remaining: 0, creditedToDebt: credited, cashRefund, creditApplied: applied },
+      totals: { subtotal: retTotal, discount: 0, net: retTotal, paid: 0, remaining: 0, creditedToDebt: credited, cashRefund, ...(electronic?{electronicRefund:retTotal,refundMethod:latest.payment}:{}), creditApplied: applied },
     });
-    setToast(`✅ تم تسجيل المرتجع — اتخصم ${num(credited)} من الآجل${cashRefund > 0 ? ` ويُرد ${num(cashRefund)} نقدي للعميل` : ''}`);
+    setToast(electronic?`✅ تم تسجيل رد ${num(retTotal)} عبر ${latest.payment} دون خصم من الدرج`:`✅ تم تسجيل المرتجع — اتخصم ${num(credited)} من الآجل${cashRefund > 0 ? ` ويُرد ${num(cashRefund)} نقدي للعميل` : ''}`);
     setTimeout(() => router.push(`/print/${inv.id}?auto=1`), 1200);
   }
 
