@@ -587,9 +587,14 @@ export default function AdminPage() {
               <select value={s.invoice.fontSize} onChange={(e) => setS({ ...s, invoice: { ...s.invoice, fontSize: e.target.value } })}>
                 <option>صغير</option><option>وسط</option><option>كبير</option>
               </select></label>
-            <label className="field"><span>عدد الأصناف في الصفحة</span>
-              <input type="number" min="8" max="35" value={s.invoice.rowsPerPage}
-                onChange={(e) => setS({ ...s, invoice: { ...s.invoice, rowsPerPage: Number(e.target.value) || 22 } })} /></label>
+            <label style={{ display: 'flex', gap: 8, alignItems: 'center', cursor: 'pointer' }}>
+              <input type="checkbox" style={{ width: 'auto' }} checked={s.invoice.autoPaginate !== false}
+                onChange={(e) => setS({ ...s, invoice: { ...s.invoice, autoPaginate: e.target.checked } })} />
+              توزيع تلقائي للأصناف لتوفير الورق
+            </label>
+            {s.invoice.autoPaginate === false && <label className="field"><span>الحد الأقصى للأصناف في الصفحة</span>
+              <input type="number" min="1" max="60" value={s.invoice.rowsPerPage}
+                onChange={(e) => setS({ ...s, invoice: { ...s.invoice, rowsPerPage: Number(e.target.value) || 40 } })} /></label>}
             <label className="field"><span>شكل الأرقام في الفاتورة</span>
               <select value={s.arabicDigits ? 'عربي' : 'إنجليزي'}
                 onChange={(e) => setS({ ...s, arabicDigits: e.target.value === 'عربي' })}>

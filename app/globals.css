@@ -1503,3 +1503,34 @@ input, select, textarea { transition: border-color .15s, box-shadow .15s; }
 .sync-alert { display: flex; gap: 10px; align-items: center; justify-content: space-between; flex-wrap: wrap;
   background: #fef3c7; color: #78350f; border-bottom: 1px solid #f59e0b; padding: 8px 16px; font-size: 13px; font-weight: 600; }
 html[data-theme='dark'] .sync-alert { background: #3b2f0b; color: #fde68a; border-color: #a16207; }
+
+
+/* Compact invoice layout: measure the same printable width before splitting pages. */
+.invoice-compact .inv-head { padding: 3px 5px; gap: 5px; }
+.invoice-compact .inv-head .co .name { font-size: 19px; line-height: 1.25; }
+.invoice-compact .inv-head .co .doc { font-size: 15px; line-height: 1.2; }
+.invoice-compact .inv-head .mid { gap: 3px; }
+.invoice-compact .inv-box { min-height: 23px; padding: 2px 5px; line-height: 1.2; font-size: 13px; }
+.invoice-compact .inv-meta-table { font-size: 12px; line-height: 1.2; }
+.invoice-compact .inv-meta-table td { padding: 1px 4px; }
+.invoice-compact .logo-print img { max-height: 74px; object-fit: contain; }
+.invoice-compact .inv-items { table-layout: fixed; line-height: 1.2; }
+.invoice-compact .inv-items th { padding: 2px 4px; line-height: 1.2; }
+.invoice-compact .inv-items td { padding: 1px 4px; line-height: 1.2; overflow-wrap: anywhere; }
+.invoice-compact .inv-items tr { break-inside: avoid; page-break-inside: avoid; }
+.invoice-compact .inv-totals { padding: 3px 5px; gap: 5px; font-size: 14px; flex-wrap: wrap; align-items: center; }
+.invoice-compact .inv-totals .tbox { padding: 2px 8px; }
+.invoice-compact .inv-notes { min-height: 0; padding: 3px 6px; }
+.invoice-compact .inv-foot { padding: 3px 6px; font-size: 11px; line-height: 1.3; }
+.invoice-compact .inv-store { padding: 3px 6px; margin-top: 3px; gap: 6px; }
+.invoice-compact .inv-store img { width: 52px; height: 52px; }
+.invoice-compact .inv-summary { display: flow-root; break-inside: avoid; }
+.invoice-measure { position: fixed; top: 0; left: -100000px; width: 194mm; visibility: hidden; pointer-events: none; }
+.invoice-measure .a4 { width: 194mm; max-width: none; min-height: 0; padding: 0; margin: 0; }
+@media print {
+  .invoice-measure { display: none !important; }
+  .invoice-print-shell { background: #fff !important; padding: 0 !important; min-height: 0 !important; }
+  .invoice-compact.a4 { width: 194mm; max-width: 100%; }
+  .invoice-compact.a4-break { break-after: page; page-break-after: always; }
+  .invoice-compact .inv-items thead { display: table-header-group; }
+}

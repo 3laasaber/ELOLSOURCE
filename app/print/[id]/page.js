@@ -73,6 +73,8 @@ export default function PrintPage() {
     printing.current = true;
     const invoiceId = invoice.id;
     try {
+      await document.fonts?.ready;
+      await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
       flushSync(() => setCustomerCopy(wasPrinted(invoiceId)));
       if (window.electronAPI?.print) {
         const ok = await window.electronAPI.print(settings?.printerName || '');
@@ -117,7 +119,7 @@ export default function PrintPage() {
   });
 
   return (
-    <div style={{ background: '#888', minHeight: '100vh', padding: '14px 0' }}>
+    <div className="invoice-print-shell" style={{ background: '#888', minHeight: '100vh', padding: '14px 0' }}>
       {/* الطباعة دايماً على A4 عادي (مضمونة مع كل الطابعات) — القصيرة بتطلع في النص العلوي مع خط قص */}
       <div className="print-actions no-print">
         <div className="inv-nav" style={{ margin: 0 }}>
