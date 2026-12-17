@@ -126,10 +126,9 @@ export default function InvoiceDoc({ invoice, settings, qrDataUrl, storeInfo, pa
               {last && (
                 <>
                   <div className="inv-totals">
-                    <div className="tbox">الإجمالي: {num(t.subtotal ?? 0, ar)} {settings.currency}</div>
                     {(t.discount || 0) > 0 && <div className="tbox">الخصم: {num(t.discount, ar)}</div>}
                     {(t.prevBalance || 0) > 0 && <div className="tbox">حساب سابق: {num(t.prevBalance, ar)}</div>}
-                    <div className="tbox shaded">الصافي: {num(t.net ?? 0, ar)} {settings.currency}</div>
+                    <div className="tbox shaded">الإجمالي: {num(t.net ?? 0, ar)} {settings.currency}</div>
                     {(t.remaining || 0) > 0 && <div className="tbox">المتبقي: {num(t.remaining, ar)}</div>}
                     {opt.showQr !== false && qrDataUrl && (
                       <img src={qrDataUrl} alt="QR" width={58} height={58}
