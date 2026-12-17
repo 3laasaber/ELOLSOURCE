@@ -89,6 +89,7 @@ export default function PosPage() {
   const [navPos, setNavPos] = useState({ pos: 0, total: 0 });
   const [showKeys, setShowKeys] = useState(false); // لوحة الاختصارات (F1)
   const tableRef = useRef(null);
+  const savingRef = useRef(false);
   const scanBuf = useRef({ txt: '', t: 0 }); // بافر سكانر الباركود USB/بلوتوث
   const editLoadRef = useRef(false); // بيمنع فحص المديونية من مسح بيانات الفاتورة المفتوحة
 
@@ -232,7 +233,7 @@ export default function PosPage() {
     window.addEventListener('keydown', onFn);
     return () => window.removeEventListener('keydown', onFn);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [saved, rows, customerName, payment, paid, extraDisc, rep, editingInv, canDisc]);
+  }, [saved, rows, products, customers, settings, role, customerName, customerPhone, payment, paid, extraDisc, rep, editingInv, canDisc, includeDebt, prevDebt]);
 
   // تنبيه المديونية عند اختيار العميل — بيتعطل لحظة فتح فاتورة محفوظة عشان قيمها المسجلة متتمسحش
   useEffect(() => {
@@ -450,6 +451,14 @@ export default function PosPage() {
   }
 
   async function save(andPrint) {
+    if (savingRef.current || saved) return;
+    savingRef.current = true;
+    try { await saveChecked(andPrint); }
+    catch (error) { showToast('⛔ ' + (error.message || 'تعذر حفظ الفاتورة')); }
+    finally { savingRef.current = false; }
+  }
+
+  async function saveChecked(andPrint) {
     const latest = listProducts();
     const previous = editingInv ? getInvoice(editingInv.id) : null;
     if (editingInv && (!previous || previous.updated_at !== editingInv.updated_at)) {
@@ -1005,7 +1014,7 @@ export default function PosPage() {
                   <div className="row">
                     <span>فرق</span>
                     <b className="red-text">
-                      {num(Number(extraDisc) || 0, ar)} {settings.currency}
+                      {num(effectiveExtraDisc, ar)} {settings.currency}
                       <button
                         type="button" className="btn-sm" style={{ marginRight: 8, padding: '2px 8px' }}
                         onClick={() => { setExtraDisc(0); setShowHaggle(false); }}
