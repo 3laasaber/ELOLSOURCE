@@ -50,7 +50,7 @@ export default function PurchaseReturnsPage() {
     try { assertSaleStock(items, listProducts()); } catch (e) { setMsg('⛔ ' + e.message); return; }
     const ok = await confirmBox({
       title: '↩️ مرتجع مشتريات', icon: '↩️', danger: false,
-      message: `ترجّع ${items.length} صنف لـ ${supplier} بقيمة ${num(total)} ${cur}؟\nالكمية هتخرج من المخزون وتتخصم من حساب المورد.`
+      message: `ترجّع ${items.length} صنف لـ ${supplier} بقيمة ${num(total)} ${cur}؟\nالكمية هتخرج من المخزون وتتخصم من حساب المورد.`,
       confirmText: 'سجّل المرتجع',
     });
     if (!ok) return;
