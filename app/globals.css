@@ -1534,3 +1534,44 @@ html[data-theme='dark'] .sync-alert { background: #3b2f0b; color: #fde68a; borde
   .invoice-compact.a4-break { break-after: page; page-break-after: always; }
   .invoice-compact .inv-items thead { display: table-header-group; }
 }
+
+
+/* Paper footer: each logical page reserves its own physical footer, like the original invoice. */
+.invoice-compact .inv-foot {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 3fr) minmax(0, 0.85fr);
+  align-items: center;
+  gap: 5px;
+  flex: 0 0 auto;
+  margin-top: auto;
+  padding: 4px 6px;
+  border-top: 1.5px solid #000;
+  font-size: 11px;
+  line-height: 1.35;
+  break-inside: avoid;
+  page-break-inside: avoid;
+}
+.invoice-compact .inv-foot-date { text-align: right; }
+.invoice-compact .inv-foot-phones { text-align: center; unicode-bidi: plaintext; white-space: pre-wrap; overflow-wrap: anywhere; }
+.invoice-compact .inv-foot-page { text-align: left; white-space: nowrap; }
+.invoice-compact .inv-head, .invoice-compact .inv-items, .invoice-compact .inv-summary { flex-shrink: 0; }
+@media print {
+  .invoice-print-shell .invoice-compact.a4, .invoice-compact.a4 {
+    display: block;
+    box-sizing: border-box;
+    min-height: 0;
+    width: 194mm;
+    max-width: 100%;
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+  .invoice-compact.a4 > .inv-outer {
+    display: flex;
+    flex-direction: column;
+    min-height: 276mm;
+    box-sizing: border-box;
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+  .invoice-compact.a4.half > .inv-outer { min-height: 128mm; }
+}

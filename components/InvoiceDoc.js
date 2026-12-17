@@ -47,7 +47,8 @@ export default function InvoiceDoc({ invoice, settings, qrDataUrl, storeInfo, pa
   const fontPx = FONT_SIZES[opt.fontSize] || 14;
   const logoPx = LOGO_SIZES[opt.logoSize] || 84;
   const limit = opt.autoPaginate === false ? Math.max(1, Math.min(60, Number(opt.rowsPerPage) || 40)) : 60;
-  const budget = (paper === 'a5' ? 124 : 276) * 96 / 25.4;
+  // Reserve 4mm of safety inside each physical sheet for printer rounding and the footer.
+  const budget = (paper === 'a5' ? 124 : 272) * 96 / 25.4;
   const probe = useRef(null);
   const [metrics, setMetrics] = useState(null);
   const rowHeights = metrics?.rows?.length === items.length
@@ -133,11 +134,11 @@ export default function InvoiceDoc({ invoice, settings, qrDataUrl, storeInfo, pa
   );
 
   const Footer = ({ pageIndex }) => (
-    <div className="inv-foot">
-      <span>{fmtDateLong(invoice.date, ar)}</span>
-      <span>{settings.phones}</span>
-      {opt.showPageNo !== false && <span>صفحة {pg(pageIndex + 1)} من {pg(pages.length)}</span>}
-    </div>
+    <footer className="inv-foot">
+      <span className="inv-foot-date">{fmtDateLong(invoice.date, ar)}</span>
+      <span className="inv-foot-phones">{settings.phones || ''}</span>
+      <span className="inv-foot-page">{opt.showPageNo !== false ? `صفحة ${pg(pageIndex + 1)} من ${pg(pages.length)}` : ''}</span>
+    </footer>
   );
 
   const renderItems = (pageItems, start) => (
