@@ -23,6 +23,7 @@ import { num, todayISO, fmtDate, normalizePhone } from '@/lib/format';
 import { buildMessage, invoiceLink, waMeLink, gatewaySend, gatewayStatus, notifyAdmin } from '@/lib/wa';
 import { confirmBox, promptBox } from '@/lib/ui';
 import { buildFreq } from '@/lib/search';
+import { planSaleRows, assertSaleStock, saleLineTotal, saleTotals } from '@/lib/saleStock';
 import ProductPicker from '@/components/ProductPicker';
 import BarcodeScanner from '@/components/BarcodeScanner';
 
@@ -245,12 +246,13 @@ export default function PosPage() {
     setTimeout(() => setToast(''), 3500);
   }
 
-  const lineTotal = (r) => Math.max(0, (Number(r.qty) || 0) * (Number(r.price) || 0) - (Number(r.disc) || 0));
-  const subtotal = useMemo(() => rows.reduce((s, r) => s + (Number(r.qty) || 0) * (Number(r.price) || 0), 0), [rows]);
-  const lineDiscs = useMemo(() => rows.reduce((s, r) => s + (Number(r.disc) || 0), 0), [rows]);
+  const stockPlan = useMemo(() => planSaleRows(rows, products, saved || editingInv), [rows, products, saved, editingInv]);
+  const effectiveRows = stockPlan.effective;
+  const lineTotal = saleLineTotal;
+  const { subtotal, lineDiscs, extra: effectiveExtraDisc, goodsNet } = saleTotals(effectiveRows, extraDisc);
   const debtAdd = includeDebt ? prevDebt : 0;
-  const goodsBefore = Math.max(0, subtotal - lineDiscs); // قيمة البضاعة قبل الفصال
-  const net = Math.max(0, subtotal - lineDiscs - (Number(extraDisc) || 0)) + debtAdd;
+  const goodsBefore = Math.max(0, subtotal - lineDiscs);
+  const net = Math.round((goodsNet + debtAdd) * 100) / 100;
 
   // ---------- حارس الربح ----------
   // بيحسب تكلفة البضاعة اللي في الفاتورة ويقارنها بصافي البيع.
@@ -260,7 +262,7 @@ export default function PosPage() {
     let cost = 0;
     let known = 0; // قيمة بيع الأصناف اللي عارفين تكلفتها
     let unknown = 0; // وقيمة اللي متسجلش ليها سعر شراء
-    for (const r of rows) {
+    for (const r of effectiveRows) {
       if (!r.code || !(Number(r.qty) > 0)) continue;
       const p = products.find((x) => String(x.code) === String(r.code));
       const line = lineTotal(r);
@@ -268,7 +270,7 @@ export default function PosPage() {
       if (c > 0) { cost += c * rowStockQty(r); known += line; }
       else unknown += line;
     }
-    const goodsNet = Math.max(0, subtotal - lineDiscs - (Number(extraDisc) || 0));
+    const goodsNet = saleTotals(effectiveRows, extraDisc).goodsNet;
     // الفصال بيتوزع بالنسبة على الأصناف — بنحسب نصيب الأصناف المعروفة التكلفة بس
     const share = known + unknown > 0 ? known / (known + unknown) : 0;
     const netKnown = goodsNet * share;
@@ -282,7 +284,7 @@ export default function PosPage() {
       // فيه أصناف لسه متسجلش ليها سعر شراء؟ يبقى الحساب ناقص ولازم نقولها
       partial: unknown > 0 && cost > 0,
     };
-  }, [rows, products, subtotal, lineDiscs, extraDisc]);
+  }, [effectiveRows, products, extraDisc]);
 
   const minMargin = Number(settings?.alerts?.minMargin);
   const lossAlert = guard.hasCost && guard.profit < 0;
@@ -304,7 +306,7 @@ export default function PosPage() {
     if (Number.isNaN(a)) return;
     setExtraDisc(Math.max(0, Math.round((goodsBefore - a) * 100) / 100));
   }
-  const agreedValue = Math.round((goodsBefore - (Number(extraDisc) || 0)) * 100) / 100;
+  const agreedValue = goodsNet;
   const paidNum = paid === '' ? (payment === 'نقدي' ? net : 0) : Number(paid) || 0;
   const remaining = net - paidNum;
 
@@ -351,13 +353,7 @@ export default function PosPage() {
   }
   // ناقص مخزون؟ بيرجع { need, have } لو الكمية أكبر من الموجود — وإلا null
   function shortStock(r) {
-    if (!r.code) return null;
-    const p = products.find((x) => String(x.code) === String(r.code));
-    if (!p) return null;
-    const have = Number(p.stock) || 0;
-    const need = rowStockQty(r);
-    if (need > 0 && need > have) return { need, have, name: p.name };
-    return null;
+    return stockPlan.issues.find(issue => issue.index === rows.indexOf(r)) || null;
   }
 
   // تغيير السعر مع تحذير بصوت لو نزل تحت الحد الأدنى للبيع
@@ -454,10 +450,39 @@ export default function PosPage() {
   }
 
   async function save(andPrint) {
-    const items = rows
+    const latest = listProducts();
+    const previous = editingInv ? getInvoice(editingInv.id) : null;
+    if (editingInv && (!previous || previous.updated_at !== editingInv.updated_at)) {
+      showToast('⚠️ الفاتورة اتغيرت على الجهاز — افتحها من جديد قبل التعديل');
+      return;
+    }
+    const fresh = planSaleRows(rows, latest, previous);
+    if (fresh.issues.length) {
+      setProducts(latest);
+      warnBeep();
+      const lines = fresh.issues.map(s => `• ${s.name}: مطلوب ${num(s.requested, ar)} — متاح للبيع ${num(s.accepted, ar)}`).join('\n');
+      const ok = await confirmBox({
+        title: 'أصناف غير متوفرة أو كميات ناقصة', danger: true, icon: '📦',
+        message: `الأصناف غير المتوفرة لن تتحسب ولن تتطبع.\n${lines}\n\nنعدّل الكميات للمتاح ونحذف غير المتوفر؟ راجع الإجمالي والمدفوع ثم اضغط حفظ أو طباعة مرة تانية.`,
+        confirmText: 'عدّل للمتاح فقط',
+      });
+      if (ok) {
+        setRows([...fresh.effective.filter(r => Number(r.qty) > 0 && (r.code || r.name)), emptyRow()]);
+        setExtraDisc(0); // اتفاق الفصال القديم كان على كمية مختلفة
+        showToast('✅ اتشال غير المتوفر — راجع الإجمالي والمدفوع قبل الحفظ');
+      }
+      return;
+    }
+    // A changed product/pack can change the computed quantities even if no item is missing.
+    if (JSON.stringify(fresh.effective) !== JSON.stringify(effectiveRows)) {
+      setProducts(latest);
+      showToast('⚠️ بيانات الأصناف اتحدثت — راجع الفاتورة واضغط حفظ مرة تانية');
+      return;
+    }
+    const items = fresh.effective
       .filter((r) => (r.code || r.name) && Number(r.qty) > 0)
       .map((r) => {
-        const p = products.find((x) => String(x.code) === String(r.code));
+        const p = latest.find((x) => String(x.code) === String(r.code));
         const isPack = r.unit === 'pack' && p && Number(p.packQty) > 0;
         return {
           code: r.code,
@@ -499,22 +524,9 @@ export default function PosPage() {
       if (!okLoss) return;
     }
 
-    // تحذير: كميات أكبر من المخزون الموجود — تأكيد قبل الحفظ (المخزون هيبقى بالسالب)
-    const short = rows.map((r) => shortStock(r)).filter(Boolean);
-    if (short.length) {
-      warnBeep();
-      const lines = short.map((s) => `• ${s.name}: المخزون ${num(s.have, ar)} — مطلوب ${num(s.need, ar)}`).join('\n');
-      const okShort = await confirmBox({
-        title: '⚠️ الكمية أكبر من المخزون', danger: true, icon: '📦',
-        message: `فيه ${short.length} صنف الكمية فيه أكبر من الموجود:\n${lines}\n\nتكمّل البيع؟ (المخزون هينزل بالسالب)`,
-        confirmText: 'أيوة، أكمل',
-      });
-      if (!okShort) return;
-    }
-
     // خصم أكبر من المسموح للكاشير؟ محتاج موافقة الأدمن
     const maxPct = Number(settings?.perms?.maxDiscountPct) || 0;
-    const totalDisc = lineDiscs + (Number(extraDisc) || 0);
+    const totalDisc = lineDiscs + effectiveExtraDisc;
     if (role !== 'admin' && maxPct > 0 && subtotal > 0 && totalDisc > 0) {
       const pct = (totalDisc / subtotal) * 100;
       if (pct > maxPct + 0.001) {
@@ -544,6 +556,10 @@ export default function PosPage() {
       }
     }
 
+    // Recheck after async confirmation dialogs, before any invoice or inventory mutation.
+    try { assertSaleStock(items, listProducts(), previous); }
+    catch (error) { setProducts(listProducts()); showToast('⛔ ' + error.message); return; }
+
     if (customerName && !customers.find((c) => c.name === customerName)) {
       saveCustomer({ name: customerName, phone: customerPhone, address: '' });
     } else if (customerName && customerPhone) {
@@ -567,7 +583,7 @@ export default function PosPage() {
         items,
         totals: {
           subtotal,
-          discount: lineDiscs + (Number(extraDisc) || 0),
+          discount: lineDiscs + effectiveExtraDisc,
           prevBalance: debtAdd,
           net,
           paid: paidNum,
@@ -599,7 +615,7 @@ export default function PosPage() {
       items,
       totals: {
         subtotal,
-        discount: lineDiscs + (Number(extraDisc) || 0),
+        discount: lineDiscs + effectiveExtraDisc,
         prevBalance: debtAdd,
         net,
         paid: paidNum,
@@ -860,7 +876,7 @@ export default function PosPage() {
                         className="num"
                         data-r={i} data-c="code"
                         value={r.code}
-                        onChange={(e) => updateRow(i, { code: e.target.value })}
+                        onChange={(e) => updateRow(i, { code: e.target.value, name: "", price: "", unit: "", disc: 0 })}
                         onKeyDown={(e) => onKey(e, i, 'code')}
                         onBlur={(e) => e.target.value && !r.name && lookupCode(i, e.target.value)}
                         placeholder="كود"
@@ -876,7 +892,7 @@ export default function PosPage() {
                             arabicDigits={ar}
                             sortMode={settings.suggestSort}
                             freq={freq}
-                            onType={(v) => updateRow(i, { name: v })}
+                            onType={(v) => updateRow(i, { name: v, code: "", price: "", unit: "", disc: 0 })}
                             onSelect={(p, typedQty) => {
                               // كتب "12 كاس مدهب"؟ الكمية اتحطت لوحدها فبننط للسعر على طول
                               updateRow(i, { code: p.code, name: p.name, price: priceFor(p), unit: '', ...(typedQty ? { qty: typedQty } : {}) });
@@ -940,7 +956,10 @@ export default function PosPage() {
                         />
                       </td>
                     )}
-                    <td className="total-cell">{num(lineTotal(r), ar)}</td>
+                    <td className="total-cell">
+                      {num(lineTotal(effectiveRows[i]), ar)}
+                      {shortStock(r) && <div className="red-text" style={{ fontSize: 11 }}>{effectiveRows[i].qty > 0 ? `متاح: ${num(effectiveRows[i].qty, ar)}` : 'غير متوفر — غير محسوب'}</div>}
+                    </td>
                     <td style={{ textAlign: 'center' }}>
                       <button className="btn-sm btn-red" tabIndex={-1} onClick={() => removeRow(i)}>✕</button>
                     </td>
@@ -1041,6 +1060,7 @@ export default function PosPage() {
           </div>
 
           <div className="box" style={{ display: 'grid', gap: 8 }}>
+            {!saved && stockPlan.issues.length > 0 && <div className="red-text" role="alert" style={{ fontWeight: 700 }}>⚠️ {stockPlan.issues.length} سطر غير متوفر بالكامل — الإجمالي للمتاح فقط. راجع الكميات قبل الحفظ.</div>}
             {!saved ? (
               <>
                 <button className="btn-accent" style={{ justifyContent: 'center', fontSize: 16, padding: '12px' }} onClick={() => save(true)}>
