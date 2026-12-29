@@ -1,4 +1,5 @@
 'use client';
+import { goodsRevenue, allocatedRevenue, itemCost, merchandiseProfit } from '@/lib/accounting';
 // الرئيسية: مربعات كبيرة لكل شاشات البرنامج (زي البرامج المكتبية) + أرقام اليوم فوق
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
@@ -21,7 +22,7 @@ export default function Home() {
     const today = new Date().toDateString();
 
     const todayInv = invoices.filter((i) => new Date(i.date).toDateString() === today);
-    const todaySales = todayInv.reduce((sum, i) => sum + (i.type === 'مرتجع' ? -1 : 1) * (i.totals?.net || 0), 0);
+    const todaySales = todayInv.reduce((sum, i) => sum + (i.type === 'مرتجع' ? -1 : 1) * goodsRevenue(i), 0);
     const todayCash = todayInv.reduce((sum, i) => sum + (i.totals?.paid || 0), 0);
     // محصّل النهارده = سندات القبض النهارده (تحصيل آجل قديم)
     const collectedToday = payments
@@ -43,8 +44,8 @@ export default function Home() {
     const byItem = {};
     for (const inv of todayInv) {
       const sign = inv.type === 'مرتجع' ? -1 : 1;
+      todayProfit += sign * merchandiseProfit(inv, costByCode);
       for (const it of inv.items || []) {
-        todayProfit += sign * ((Number(it.price) || 0) - (costByCode[String(it.code)] || 0)) * (Number(it.qty) || 0);
         if (sign < 0) continue;
         const k = it.name || it.code;
         byItem[k] = byItem[k] || { name: it.name, qty: 0, total: 0 };

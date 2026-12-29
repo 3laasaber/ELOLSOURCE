@@ -23,6 +23,8 @@ import {
 import { SCHEMA_SQL, DRIVE_SCRIPT, HARDEN_SQL } from '@/lib/setupTexts';
 import { num, todayISO } from '@/lib/format';
 import InvoiceDoc from '@/components/InvoiceDoc';
+import ThermalReceipt from '@/components/ThermalReceipt';
+import InvoiceDesignControls from '@/components/InvoiceDesignControls';
 import { confirmBox, dangerBox } from '@/lib/ui';
 import { serverMode } from '@/lib/auth';
 import CredsCard from '@/components/CredsCard';
@@ -117,6 +119,11 @@ export default function AdminPage() {
   const [msg, setMsg] = useState('');
   const [stats, setStats] = useState({ today: 0, month: 0, count: 0 });
   const [phoneQr, setPhoneQr] = useState('');
+  const [invoiceQr, setInvoiceQr] = useState('');
+  const [previewPaper, setPreviewPaper] = useState('a4');
+  const [previewZoom, setPreviewZoom] = useState(65);
+  const [cashDevice, setCashDevice] = useState(false);
+  useEffect(()=>{setCashDevice(localStorage.getItem('saqqa_cash_only_device')==='1');},[]);
   const [apkQr, setApkQr] = useState(''); // QR تنزيل تطبيق المندوب
   const [tables, setTables] = useState(null); // فحص جداول السحابة
   const [checking, setChecking] = useState(false);
@@ -188,6 +195,7 @@ export default function AdminPage() {
     // الـ QR بيشيل إعداد السحابة معاه — الموبايل بيتظبط تلقائياً أول ما يمسحه
     const url = (st.publicBaseUrl || window.location.origin) + '/inquiry' + cloudLinkHash();
     QRCode.toDataURL(url, { margin: 1, width: 180 }).then(setPhoneQr).catch(() => {});
+    QRCode.toDataURL('https://t.me/saberalsaka',{margin:4,width:240}).then(setInvoiceQr).catch(()=>{});
     const apk = (st.publicBaseUrl || window.location.origin) + '/app/alsaka-rep.apk';
     QRCode.toDataURL(apk, { margin: 1, width: 180 }).then(setApkQr).catch(() => {});
   }, []);
@@ -567,10 +575,17 @@ export default function AdminPage() {
         </div>
       </div>
 
+      <div className="card">
+        <h3>أجهزة البيع وشاشة الأسعار</h3>
+        <label style={{display:"flex",gap:8,alignItems:"center"}}><input type="checkbox" style={{width:"auto"}} checked={cashDevice} onChange={e=>{const v=e.target.checked;localStorage.setItem("saqqa_cash_only_device",v?"1":"0");setCashDevice(v);}}/> تخصيص هذا الجهاز للبيع النقدي فقط للموظفين</label>
+        <p className="muted">إعداد محلي لهذا المتصفح؛ الأدمن يحتفظ بإمكانية الإدارة. ليس بديلًا عن صلاحيات السيرفر.</p>
+        <a className="btn btn-primary" href="/price-kiosk" target="_blank" rel="noreferrer">فتح شاشة الباركود للعملاء</a>
+      </div>
       <div className="card" style={{ borderTop: '4px solid var(--brand)' }}>
         <h3>🧾 تخصيص شكل فاتورة البيع — والمعاينة بتتغير قدامك فوراً</h3>
-        <div className="grid" style={{ gridTemplateColumns: '320px 1fr', gap: 16, alignItems: 'start' }}>
-          <div style={{ display: 'grid', gap: 10 }}>
+        <div className="invoice-designer-grid">
+          <div className="invoice-designer-controls" style={{ display: 'grid', gap: 10 }}>
+            <InvoiceDesignControls settings={s} onChange={setS} />
             {INV_TOGGLES.map(([key, label]) => (
               <label key={key} style={{ display: 'flex', gap: 8, alignItems: 'center', cursor: 'pointer' }}>
                 <input type="checkbox" style={{ width: 'auto' }}
@@ -580,16 +595,21 @@ export default function AdminPage() {
               </label>
             ))}
             <label className="field"><span>حجم اللوجو</span>
-              <select value={s.invoice.logoSize} onChange={(e) => setS({ ...s, invoice: { ...s.invoice, logoSize: e.target.value } })}>
+              <select value={s.invoice.logoSize} onChange={(e) => setS({ ...s, invoice: { ...s.invoice, logoSize: e.target.value, logoPixels: undefined } })}>
                 <option>صغير</option><option>وسط</option><option>كبير</option>
               </select></label>
             <label className="field"><span>حجم خط الجدول</span>
-              <select value={s.invoice.fontSize} onChange={(e) => setS({ ...s, invoice: { ...s.invoice, fontSize: e.target.value } })}>
+              <select value={s.invoice.fontSize} onChange={(e) => setS({ ...s, invoice: { ...s.invoice, fontSize: e.target.value, tableFont: undefined } })}>
                 <option>صغير</option><option>وسط</option><option>كبير</option>
               </select></label>
-            <label className="field"><span>عدد الأصناف في الصفحة</span>
-              <input type="number" min="8" max="35" value={s.invoice.rowsPerPage}
-                onChange={(e) => setS({ ...s, invoice: { ...s.invoice, rowsPerPage: Number(e.target.value) || 22 } })} /></label>
+            <label style={{ display: 'flex', gap: 8, alignItems: 'center', cursor: 'pointer' }}>
+              <input type="checkbox" style={{ width: 'auto' }} checked={s.invoice.autoPaginate !== false}
+                onChange={(e) => setS({ ...s, invoice: { ...s.invoice, autoPaginate: e.target.checked } })} />
+              توزيع تلقائي للأصناف لتوفير الورق
+            </label>
+            {s.invoice.autoPaginate === false && <label className="field"><span>الحد الأقصى للأصناف في الصفحة</span>
+              <input type="number" min="1" max="60" value={s.invoice.rowsPerPage}
+                onChange={(e) => setS({ ...s, invoice: { ...s.invoice, rowsPerPage: Number(e.target.value) || 40 } })} /></label>}
             <label className="field"><span>شكل الأرقام في الفاتورة</span>
               <select value={s.arabicDigits ? 'عربي' : 'إنجليزي'}
                 onChange={(e) => setS({ ...s, arabicDigits: e.target.value === 'عربي' })}>
@@ -647,10 +667,18 @@ export default function AdminPage() {
               })}
             </div>
           </div>
-          <div className="inv-preview-wrap">
-            <div className="inv-preview">
-              <InvoiceDoc invoice={DEMO_INVOICE} settings={s} paper="a5" qrDataUrl={phoneQr || undefined} />
+          <div className="invoice-designer-preview">
+            <div className="row" style={{display:'flex',gap:6,flexWrap:'wrap',marginBottom:8}}>
+              <select aria-label="ورق المعاينة" value={previewPaper} onChange={e=>setPreviewPaper(e.target.value)}><option value="a4">A4</option><option value="a5">نصف A4</option><option value="thermal">حراري 80mm</option></select>
+              <label>تكبير {previewZoom}% <input type="range" min="30" max="100" value={previewZoom} onChange={e=>setPreviewZoom(Number(e.target.value))}/></label>
+              <button type="button" className="btn-green" onClick={()=>{saveSettings(s);setMsg('✅ تم حفظ شكل الفاتورة');}}>حفظ التصميم الآن</button>
             </div>
+            <div className="inv-preview-wrap">
+              <div className="inv-preview" style={{'--preview-zoom':previewZoom/100}}>
+                {previewPaper==='thermal'?<ThermalReceipt invoice={DEMO_INVOICE} settings={s} qrDataUrl={invoiceQr}/>:<InvoiceDoc invoice={DEMO_INVOICE} settings={s} paper={previewPaper} qrDataUrl={invoiceQr}/>}
+              </div>
+            </div>
+            <p className="muted" style={{fontSize:12}}>معاينة تجريبية — التغييرات تتطبق على الفواتير عند الطباعة بعد الحفظ.</p>
           </div>
         </div>
       </div>

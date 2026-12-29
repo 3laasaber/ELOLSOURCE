@@ -17,12 +17,16 @@ import {
   getRole,
   getCashierName,
   listReps,
+  setStoreOrderStatus,
 } from '@/lib/db';
 import { verifyAdminPassword } from '@/lib/auth';
 import { num, todayISO, fmtDate, normalizePhone } from '@/lib/format';
 import { buildMessage, invoiceLink, waMeLink, gatewaySend, trackMessage, messageStatusText, notifyAdmin } from '@/lib/wa';
 import { confirmBox, promptBox } from '@/lib/ui';
 import { buildFreq } from '@/lib/search';
+import { planSaleRows, assertSaleStock, saleLineTotal, saleTotals } from '@/lib/saleStock';
+import { paymentAmounts, isNamedCustomer } from '@/lib/salePayment';
+import { resolveSaleMode, saleUnitPrice } from '@/lib/salePricing';
 import ProductPicker from '@/components/ProductPicker';
 import BarcodeScanner from '@/components/BarcodeScanner';
 
@@ -71,6 +75,8 @@ export default function PosPage() {
   const [rows, setRows] = useState([emptyRow()]);
   const [number, setNumber] = useState(0);
   const [payment, setPayment] = useState('نقدي');
+  const [cashOnly, setCashOnly] = useState(false);
+  const [saleMode, setSaleMode] = useState('auto');
   const [customerName, setCustomerName] = useState('');
   const [customerPhone, setCustomerPhone] = useState('');
   const [extraDisc, setExtraDisc] = useState(0);
@@ -81,6 +87,7 @@ export default function PosPage() {
   const [prevDebt, setPrevDebt] = useState(0); // مديونية العميل السابقة
   const [includeDebt, setIncludeDebt] = useState(false); // إضافتها للفاتورة
   const [saved, setSaved] = useState(null);
+  const [sourceOrderId, setSourceOrderId] = useState('');
   const [toast, setToast] = useState('');
   const [scanning, setScanning] = useState(false); // كاميرا الباركود
   const [isMobile, setIsMobile] = useState(false); // موبايل؟ (عشان الكاميرا)
@@ -88,6 +95,7 @@ export default function PosPage() {
   const [navPos, setNavPos] = useState({ pos: 0, total: 0 });
   const [showKeys, setShowKeys] = useState(false); // لوحة الاختصارات (F1)
   const tableRef = useRef(null);
+  const savingRef = useRef(false);
   const scanBuf = useRef({ txt: '', t: 0 }); // بافر سكانر الباركود USB/بلوتوث
   const editLoadRef = useRef(false); // بيمنع فحص المديونية من مسح بيانات الفاتورة المفتوحة
 
@@ -101,6 +109,7 @@ export default function PosPage() {
   useEffect(() => {
     setSettings(getSettings());
     setRole(getRole() || 'cashier');
+    setCashOnly(getRole() !== 'admin' && localStorage.getItem('saqqa_cash_only_device')==='1');
     setProducts(listProducts());
     setCustomers(listCustomers());
     setReps(listReps());
@@ -134,6 +143,7 @@ export default function PosPage() {
       if (soId) {
         const o = JSON.parse(sessionStorage.getItem('saqqa_store_order') || 'null');
         if (o && o.id === soId) {
+          setSourceOrderId(soId);
           setRows([
             ...(o.items || []).map((it) => ({ code: it.code || '', name: it.name, qty: it.qty, price: it.price, disc: 0, notes: '', unit: '' })),
             emptyRow(),
@@ -155,7 +165,10 @@ export default function PosPage() {
         setRows(d.rows?.length ? d.rows : [emptyRow()]);
         setCustomerName(d.customerName || '');
         setCustomerPhone(d.customerPhone || '');
-        setPayment(d.payment || 'نقدي');
+        setPayment(getRole() !== 'admin' && localStorage.getItem('saqqa_cash_only_device')==='1' ? 'نقدي' : d.payment || 'نقدي');
+        setSourceOrderId(d.sourceOrderId || '');
+        // Preserve legacy draft prices and the previous anonymous-customer retail behavior.
+        setSaleMode(['retail','wholesale','auto'].includes(d.saleMode)?d.saleMode:'retail');
         setRep(d.rep || '');
         setExtraDisc(d.extraDisc || 0);
         setPaid(d.paid ?? '');
@@ -177,10 +190,10 @@ export default function PosPage() {
     try {
       localStorage.setItem(
         DRAFT_KEY,
-        JSON.stringify({ rows, number, payment, customerName, customerPhone, extraDisc, paid, rep, editingId: editingInv?.id })
+        JSON.stringify({ rows, number, payment, customerName, customerPhone, extraDisc, paid, rep, saleMode, sourceOrderId, editingId: editingInv?.id })
       );
     } catch {}
-  }, [rows, number, payment, customerName, customerPhone, extraDisc, paid, rep, saved, settings, editingInv]);
+  }, [rows, number, payment, customerName, customerPhone, extraDisc, paid, rep, saved, settings, editingInv, sourceOrderId, saleMode]);
 
   // سكانر الباركود USB/بلوتوث: بيكتب بسرعة عالية وينهي بـ Enter — بنلتقطه من أي مكان في الشاشة
   useEffect(() => {
@@ -231,7 +244,7 @@ export default function PosPage() {
     window.addEventListener('keydown', onFn);
     return () => window.removeEventListener('keydown', onFn);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [saved, rows, customerName, payment, paid, extraDisc, rep, editingInv, canDisc]);
+  }, [saved, rows, products, customers, settings, role, customerName, customerPhone, payment, paid, extraDisc, rep, editingInv, canDisc, includeDebt, prevDebt, sourceOrderId, cashOnly, saleMode]);
 
   // تنبيه المديونية عند اختيار العميل — بيتعطل لحظة فتح فاتورة محفوظة عشان قيمها المسجلة متتمسحش
   useEffect(() => {
@@ -245,12 +258,13 @@ export default function PosPage() {
     setTimeout(() => setToast(''), 3500);
   }
 
-  const lineTotal = (r) => Math.max(0, (Number(r.qty) || 0) * (Number(r.price) || 0) - (Number(r.disc) || 0));
-  const subtotal = useMemo(() => rows.reduce((s, r) => s + (Number(r.qty) || 0) * (Number(r.price) || 0), 0), [rows]);
-  const lineDiscs = useMemo(() => rows.reduce((s, r) => s + (Number(r.disc) || 0), 0), [rows]);
-  const debtAdd = includeDebt ? prevDebt : 0;
-  const goodsBefore = Math.max(0, subtotal - lineDiscs); // قيمة البضاعة قبل الفصال
-  const net = Math.max(0, subtotal - lineDiscs - (Number(extraDisc) || 0)) + debtAdd;
+  const stockPlan = useMemo(() => planSaleRows(rows, products, saved || editingInv, true), [rows, products, saved, editingInv]);
+  const effectiveRows = stockPlan.effective;
+  const lineTotal = saleLineTotal;
+  const { subtotal, lineDiscs, extra: effectiveExtraDisc, goodsNet } = saleTotals(effectiveRows, extraDisc);
+  const debtAdd = !cashOnly && includeDebt ? prevDebt : 0;
+  const goodsBefore = Math.max(0, subtotal - lineDiscs);
+  const net = Math.round((goodsNet + debtAdd) * 100) / 100;
 
   // ---------- حارس الربح ----------
   // بيحسب تكلفة البضاعة اللي في الفاتورة ويقارنها بصافي البيع.
@@ -260,7 +274,7 @@ export default function PosPage() {
     let cost = 0;
     let known = 0; // قيمة بيع الأصناف اللي عارفين تكلفتها
     let unknown = 0; // وقيمة اللي متسجلش ليها سعر شراء
-    for (const r of rows) {
+    for (const r of effectiveRows) {
       if (!r.code || !(Number(r.qty) > 0)) continue;
       const p = products.find((x) => String(x.code) === String(r.code));
       const line = lineTotal(r);
@@ -268,7 +282,7 @@ export default function PosPage() {
       if (c > 0) { cost += c * rowStockQty(r); known += line; }
       else unknown += line;
     }
-    const goodsNet = Math.max(0, subtotal - lineDiscs - (Number(extraDisc) || 0));
+    const goodsNet = saleTotals(effectiveRows, extraDisc).goodsNet;
     // الفصال بيتوزع بالنسبة على الأصناف — بنحسب نصيب الأصناف المعروفة التكلفة بس
     const share = known + unknown > 0 ? known / (known + unknown) : 0;
     const netKnown = goodsNet * share;
@@ -282,7 +296,7 @@ export default function PosPage() {
       // فيه أصناف لسه متسجلش ليها سعر شراء؟ يبقى الحساب ناقص ولازم نقولها
       partial: unknown > 0 && cost > 0,
     };
-  }, [rows, products, subtotal, lineDiscs, extraDisc]);
+  }, [effectiveRows, products, extraDisc]);
 
   const minMargin = Number(settings?.alerts?.minMargin);
   const lossAlert = guard.hasCost && guard.profit < 0;
@@ -304,9 +318,10 @@ export default function PosPage() {
     if (Number.isNaN(a)) return;
     setExtraDisc(Math.max(0, Math.round((goodsBefore - a) * 100) / 100));
   }
-  const agreedValue = Math.round((goodsBefore - (Number(extraDisc) || 0)) * 100) / 100;
-  const paidNum = paid === '' ? (payment === 'نقدي' ? net : 0) : Number(paid) || 0;
-  const remaining = net - paidNum;
+  const agreedValue = goodsNet;
+  const paymentCalc = paymentAmounts(net, payment, paid);
+  const paidNum = paymentCalc.paid;
+  const remaining = paymentCalc.remaining;
 
   function updateRow(i, patch) {
     setRows((prev) => {
@@ -324,11 +339,20 @@ export default function PosPage() {
     });
   }
 
-  // السعر حسب نوع العميل: تاجر جملة = سعر البيع · نقدي = سعر النقدي (وإلا سعر البيع لو لسه مش متحدد)
+  // اختيار الجملة/القطاعي مستقل تمامًا عن النقدي/الآجل.
+  const activeSaleMode = resolveSaleMode(saleMode, customers.find(c=>c.name===customerName), cashOnly);
   function priceFor(p, name = customerName) {
-    const c = customers.find((x) => x.name === name);
-    if (c?.priceType === 'تاجر جملة') return Number(p.price) || 0;
-    return Number(p.priceRetail) > 0 ? Number(p.priceRetail) : (Number(p.price) || 0);
+    return saleUnitPrice(p, resolveSaleMode(saleMode, customers.find(c=>c.name===name), cashOnly));
+  }
+  function toggleSaleMode() {
+    if (saved || savingRef.current) return;
+    const next = activeSaleMode === 'retail' ? 'wholesale' : 'retail';
+    setSaleMode(next);
+    setRows(prev=>prev.map(r=>{
+      const p=products.find(x=>String(x.code)===String(r.code));
+      return p && r.unit!=='pack' ? {...r,price:saleUnitPrice(p,next)} : r;
+    }));
+    showToast(next==='retail'?'تم تفعيل أسعار القطاعي':'تم تفعيل أسعار الجملة');
   }
 
   // الحد الأدنى المسموح لبيع الصنف ده (حسب نوع العميل) — 0 يعني مفيش صنف/سعر
@@ -351,13 +375,7 @@ export default function PosPage() {
   }
   // ناقص مخزون؟ بيرجع { need, have } لو الكمية أكبر من الموجود — وإلا null
   function shortStock(r) {
-    if (!r.code) return null;
-    const p = products.find((x) => String(x.code) === String(r.code));
-    if (!p) return null;
-    const have = Number(p.stock) || 0;
-    const need = rowStockQty(r);
-    if (need > 0 && need > have) return { need, have, name: p.name };
-    return null;
+    return stockPlan.issues.find(issue => issue.index === rows.indexOf(r)) || null;
   }
 
   // تغيير السعر مع تحذير بصوت لو نزل تحت الحد الأدنى للبيع
@@ -441,8 +459,8 @@ export default function PosPage() {
     setCustomerName(name);
     const c = customers.find((x) => x.name === name);
     if (c && c.phone) setCustomerPhone(c.phone);
-    // إعادة تسعير الأصناف الموجودة حسب نوع العميل (تاجر جملة = سعر البيع · نقدي = سعر النقدي)
-    if (c) {
+    // الاختيار اليدوي يظل ساريًا، وفي الوضع التلقائي نعيد التسعير عند تغيير العميل.
+    if (saleMode === 'auto') {
       setRows((prev) =>
         prev.map((r) => {
           if (r.unit === 'pack') return r;
@@ -454,10 +472,60 @@ export default function PosPage() {
   }
 
   async function save(andPrint) {
-    const items = rows
+    if (savingRef.current || saved) return;
+    savingRef.current = true;
+    try { await saveChecked(andPrint); }
+    catch (error) { showToast('⛔ ' + (error.message || 'تعذر حفظ الفاتورة')); }
+    finally { savingRef.current = false; }
+  }
+
+  async function saveChecked(andPrint) {
+    if (cashOnly && (payment !== 'نقدي' || editingInv)) { showToast('هذا الجهاز مخصص لفواتير البيع النقدي الجديدة فقط'); return; }
+    if (sourceOrderId && !editingInv) {
+      const existing = listInvoices().find(x=>x.sourceOrderId===sourceOrderId);
+      if (existing) {
+        try { await setStoreOrderStatus(sourceOrderId, 'اتحول لفاتورة'); } catch {}
+        setSaved(existing); localStorage.removeItem(DRAFT_KEY);
+        showToast('الطلب ده اتحفظ قبل كده — فتحنا الفاتورة الموجودة');
+        if (andPrint) router.push('/print/'+existing.id);
+        return;
+      }
+    }
+    const latest = listProducts();
+    const previous = editingInv ? getInvoice(editingInv.id) : null;
+    if (editingInv && (!previous || previous.updated_at !== editingInv.updated_at)) {
+      showToast('⚠️ الفاتورة اتغيرت على الجهاز — افتحها من جديد قبل التعديل');
+      return;
+    }
+    const fresh = planSaleRows(rows, latest, previous, true);
+    const invalid = fresh.issues.filter(s=>s.missing);
+    if (invalid.length) {
+      setProducts(latest);
+      showToast('⛔ راجع كود الصنف أو تعريف العبوة: '+invalid.map(s=>s.name).join('، '));
+      return;
+    }
+    let allowShortage = false;
+    if (fresh.issues.length) {
+      setProducts(latest);
+      warnBeep();
+      const lines = fresh.issues.map(s => `• ${s.name}: مطلوب ${num(s.requested, ar)} — المتاح حسب الرصيد ${num(s.accepted, ar)}`).join('\n');
+      allowShortage = await confirmBox({
+        title: 'تنبيه: الرصيد المسجل أقل من المطلوب', danger: true, icon: '📦',
+        message: `لو البضاعة موجودة فعليًا، تقدر تبيعها بالكمية كاملة.\n${lines}\n\nهيتحسب الإجمالي كامل والمخزون ممكن ينزل بالسالب لحين تسويته. تأكيد البيع؟`,
+        confirmText: 'البضاعة موجودة — أكمل البيع',
+      });
+      if (!allowShortage) return;
+    }
+    // A changed product/pack can change the computed quantities even if no item is missing.
+    if (JSON.stringify(fresh.effective) !== JSON.stringify(effectiveRows)) {
+      setProducts(latest);
+      showToast('⚠️ بيانات الأصناف اتحدثت — راجع الفاتورة واضغط حفظ مرة تانية');
+      return;
+    }
+    const items = fresh.effective
       .filter((r) => (r.code || r.name) && Number(r.qty) > 0)
       .map((r) => {
-        const p = products.find((x) => String(x.code) === String(r.code));
+        const p = latest.find((x) => String(x.code) === String(r.code));
         const isPack = r.unit === 'pack' && p && Number(p.packQty) > 0;
         return {
           code: r.code,
@@ -472,6 +540,16 @@ export default function PosPage() {
         };
       });
     if (!items.length && !debtAdd) { showToast('⚠️ أضف صنف واحد على الأقل'); return; }
+    if (!paymentCalc.valid) { showToast('⛔ أدخل مبلغ مدفوع صحيح'); return; }
+    if (paymentCalc.shortage > 0) {
+      warnBeep();
+      showToast(`⛔ المدفوع أقل من الإجمالي بـ ${num(paymentCalc.shortage, ar)} — سدّد المبلغ أو اختر آجل صراحة`);
+      return;
+    }
+    if (payment === 'آجل' && !isNamedCustomer(customerName)) {
+      showToast('⛔ لا يمكن تسجيل آجل على عميل نقدي غير محدد — اختر اسم العميل');
+      return;
+    }
 
     // تحذير: أصناف باعت تحت الحد الأدنى — تأكيد قبل الحفظ
     const under = rows.filter((r) => (r.code || r.name) && Number(r.qty) > 0 && belowMin(r));
@@ -499,22 +577,9 @@ export default function PosPage() {
       if (!okLoss) return;
     }
 
-    // تحذير: كميات أكبر من المخزون الموجود — تأكيد قبل الحفظ (المخزون هيبقى بالسالب)
-    const short = rows.map((r) => shortStock(r)).filter(Boolean);
-    if (short.length) {
-      warnBeep();
-      const lines = short.map((s) => `• ${s.name}: المخزون ${num(s.have, ar)} — مطلوب ${num(s.need, ar)}`).join('\n');
-      const okShort = await confirmBox({
-        title: '⚠️ الكمية أكبر من المخزون', danger: true, icon: '📦',
-        message: `فيه ${short.length} صنف الكمية فيه أكبر من الموجود:\n${lines}\n\nتكمّل البيع؟ (المخزون هينزل بالسالب)`,
-        confirmText: 'أيوة، أكمل',
-      });
-      if (!okShort) return;
-    }
-
     // خصم أكبر من المسموح للكاشير؟ محتاج موافقة الأدمن
     const maxPct = Number(settings?.perms?.maxDiscountPct) || 0;
-    const totalDisc = lineDiscs + (Number(extraDisc) || 0);
+    const totalDisc = lineDiscs + effectiveExtraDisc;
     if (role !== 'admin' && maxPct > 0 && subtotal > 0 && totalDisc > 0) {
       const pct = (totalDisc / subtotal) * 100;
       if (pct > maxPct + 0.001) {
@@ -544,6 +609,17 @@ export default function PosPage() {
       }
     }
 
+    // Recheck after async confirmation dialogs, before any invoice or inventory mutation.
+    try {
+      const currentProducts = listProducts();
+      const current = planSaleRows(rows, currentProducts, previous, true);
+      if (current.issues.some(s=>s.missing) || (current.issues.length && (!allowShortage || JSON.stringify(current.issues)!==JSON.stringify(fresh.issues)))) {
+        setProducts(currentProducts); showToast('⚠️ الرصيد اتغير — راجع التحذير واضغط حفظ مرة تانية'); return;
+      }
+      assertSaleStock(items, currentProducts, previous, allowShortage);
+    }
+    catch (error) { setProducts(listProducts()); showToast('⛔ ' + error.message); return; }
+
     if (customerName && !customers.find((c) => c.name === customerName)) {
       saveCustomer({ name: customerName, phone: customerPhone, address: '' });
     } else if (customerName && customerPhone) {
@@ -555,6 +631,7 @@ export default function PosPage() {
     if (editingInv) {
       const inv = updateInvoice({
         ...editingInv,
+        saleMode: activeSaleMode,
         payment,
         rep: rep.trim(),
         repStatus: rep.trim() ? (editingInv.repStatus || 'مع المندوب') : '',
@@ -567,13 +644,13 @@ export default function PosPage() {
         items,
         totals: {
           subtotal,
-          discount: lineDiscs + (Number(extraDisc) || 0),
+          discount: lineDiscs + effectiveExtraDisc,
           prevBalance: debtAdd,
           net,
           paid: paidNum,
           remaining,
         },
-      });
+      }, { allowShortage });
       localStorage.removeItem(DRAFT_KEY);
       setSaved(inv);
       setProducts(listProducts());
@@ -583,9 +660,11 @@ export default function PosPage() {
     }
 
     const inv = saveInvoice({
+      ...(sourceOrderId ? { sourceOrderId } : {}),
       number,
       date: todayISO(),
       type: 'بيع',
+      saleMode: activeSaleMode,
       payment,
       cashier: getCashierName(), // مين عمل الفاتورة
       rep: rep.trim(),
@@ -599,13 +678,13 @@ export default function PosPage() {
       items,
       totals: {
         subtotal,
-        discount: lineDiscs + (Number(extraDisc) || 0),
+        discount: lineDiscs + effectiveExtraDisc,
         prevBalance: debtAdd,
         net,
         paid: paidNum,
         remaining,
       },
-    });
+    }, { allowShortage });
     // لو ضفنا الحساب السابق، نصفّي الفواتير القديمة (الدين بقى متسجل هنا)
     if (debtAdd > 0) settleCustomerDebt(customerName, inv.number, inv.id);
     localStorage.removeItem(DRAFT_KEY); // الفاتورة اتحفظت رسمي — المسودة خلصت
@@ -613,6 +692,10 @@ export default function PosPage() {
     setProducts(listProducts());
     setCustomers(listCustomers());
     showToast(`✅ تم حفظ الفاتورة رقم ${inv.number}`);
+    if (sourceOrderId) {
+      try { if (!(await setStoreOrderStatus(sourceOrderId, 'اتحول لفاتورة'))) showToast('الفاتورة اتحفظت — تحديث حالة الطلب لم يتم'); }
+      catch { showToast('الفاتورة اتحفظت — تحديث حالة الطلب لم يتم'); }
+    }
 
     // إشعار الأدمن بالفواتير الكبيرة
     if (net >= (Number(settings.alerts?.bigInvoice) || Infinity)) {
@@ -649,6 +732,9 @@ export default function PosPage() {
   }
 
   function newInvoice() {
+    if (savingRef.current) return;
+    setSourceOrderId('');
+    setSaleMode('auto');
     localStorage.removeItem(DRAFT_KEY);
     setRows([emptyRow()]);
     setCustomerName('');
@@ -669,6 +755,8 @@ export default function PosPage() {
 
   // فتح فاتورة محفوظة جوه شاشة البيع نفسها — تقراها وتضيف عليها وتعدلها عادي زي البرنامج القديم
   function loadInvoice(inv, pos, total) {
+    setSourceOrderId('');
+    setSaleMode(['retail','wholesale'].includes(inv.saleMode) ? inv.saleMode : (customers.find(c=>c.name===inv.customer?.name)?.priceType==='تاجر جملة'?'wholesale':'retail'));
     const its = (inv.items || []).map((it) => {
       const p = products.find((x) => String(x.code) === String(it.code));
       const unit = it.unit || '';
@@ -695,7 +783,7 @@ export default function PosPage() {
     setCustomerPhone(inv.customer?.phone || '');
     setRep(inv.rep || '');
     setExtraDisc(Math.max(0, (Number(inv.totals?.discount) || 0) - lineD));
-    setPaid(String(inv.totals?.paid ?? ''));
+    setPaid((inv.payment || 'نقدي') !== 'آجل' && Number(inv.totals?.remaining || 0) === 0 && Number(inv.totals?.paid) >= Number(inv.totals?.net) ? '' : String(inv.totals?.paid ?? ''));
     setPrevDebt(Number(inv.totals?.prevBalance) || 0);
     setIncludeDebt((Number(inv.totals?.prevBalance) || 0) > 0);
     showToast(`📖 فتحنا الفاتورة رقم ${inv.number} — اقراها وعدّل عليها براحتك`);
@@ -703,6 +791,7 @@ export default function PosPage() {
 
   // التنقل بين الفواتير بالأسهم — الفاتورة بتتفتح هنا في الشاشة نفسها
   function gotoInvoice(dir) {
+    if (cashOnly) { showToast('تعديل الفواتير من جهاز الإدارة فقط'); return; }
     const all = listInvoices().slice().sort((a, b) => (a.number || 0) - (b.number || 0));
     if (!all.length) { showToast('مفيش فواتير محفوظة بعد'); return; }
     // لو مش فاتحين فاتورة قديمة يبقى إحنا "بعد" آخر فاتورة (فاتورة جديدة)
@@ -727,6 +816,9 @@ export default function PosPage() {
   return (
     <div>
       <div className="pos-banner">
+        <button type="button" className={`haggle-toggle retail-toggle ${activeSaleMode==='retail'?'on':''}`}
+          aria-label={activeSaleMode==='retail'?'تبديل إلى أسعار الجملة':'تبديل إلى أسعار القطاعي'}
+          aria-pressed={activeSaleMode==='retail'} disabled={Boolean(saved)} onClick={toggleSaleMode}>✋</button>
         {/* زرار الفصال — مخفي كأنه جزء من الشكل، الكاشير بس اللي يعرفه */}
         {canDisc && (
           <button
@@ -746,7 +838,7 @@ export default function PosPage() {
 
       {/* شريط التنقل بين الفواتير — الفاتورة بتتفتح هنا في الشاشة: تقراها وتضيف عليها وتعدلها */}
       <div className="inv-nav">
-        <span>📁 تصفّح الفواتير:</span>
+        <span>{cashOnly?'جهاز بيع نقدي فقط':'📁 تصفّح الفواتير:'}</span>
         <button title="أول فاتورة" onClick={() => gotoInvoice('first')}>⏮</button>
         <button title="الفاتورة السابقة" onClick={() => gotoInvoice('prev')}>◀ السابقة</button>
         {editingInv && navPos.total > 0 && (
@@ -778,7 +870,7 @@ export default function PosPage() {
             </label>
             <label className="field">
               <span>نوع الدفع</span>
-              <select value={payment} onChange={(e) => setPayment(e.target.value)}>
+              <select value={payment} disabled={cashOnly} onChange={(e) => { setPayment(e.target.value); setPaid(''); }}>
                 <option>نقدي</option>
                 <option>آجل</option>
                 <option>فيزا</option>
@@ -823,7 +915,7 @@ export default function PosPage() {
             </label>
           </div>
 
-          {prevDebt > 0 && !saved && !editingInv && (
+          {!cashOnly && prevDebt > 0 && !saved && !editingInv && (
             <div className={`debt-alert ${includeDebt ? 'ok' : ''}`}>
               {includeDebt ? (
                 <>
@@ -862,7 +954,7 @@ export default function PosPage() {
                         className="num"
                         data-r={i} data-c="code"
                         value={r.code}
-                        onChange={(e) => updateRow(i, { code: e.target.value })}
+                        onChange={(e) => updateRow(i, { code: e.target.value, name: "", price: "", unit: "", disc: 0 })}
                         onKeyDown={(e) => onKey(e, i, 'code')}
                         onBlur={(e) => e.target.value && !r.name && lookupCode(i, e.target.value)}
                         placeholder="كود"
@@ -878,7 +970,7 @@ export default function PosPage() {
                             arabicDigits={ar}
                             sortMode={settings.suggestSort}
                             freq={freq}
-                            onType={(v) => updateRow(i, { name: v })}
+                            onType={(v) => updateRow(i, { name: v, code: "", price: "", unit: "", disc: 0 })}
                             onSelect={(p, typedQty) => {
                               // كتب "12 كاس مدهب"؟ الكمية اتحطت لوحدها فبننط للسعر على طول
                               updateRow(i, { code: p.code, name: p.name, price: priceFor(p), unit: '', ...(typedQty ? { qty: typedQty } : {}) });
@@ -942,7 +1034,10 @@ export default function PosPage() {
                         />
                       </td>
                     )}
-                    <td className="total-cell">{num(lineTotal(r), ar)}</td>
+                    <td className="total-cell">
+                      {num(lineTotal(effectiveRows[i]), ar)}
+                      {shortStock(r) && <div className="red-text" style={{ fontSize: 11 }}>{shortStock(r).missing ? 'راجع تعريف الصنف' : 'رصيد ناقص — السعر محسوب بالكامل'}</div>}
+                    </td>
                     <td style={{ textAlign: 'center' }}>
                       <button className="btn-sm btn-red" tabIndex={-1} onClick={() => removeRow(i)}>✕</button>
                     </td>
@@ -988,7 +1083,7 @@ export default function PosPage() {
                   <div className="row">
                     <span>فرق</span>
                     <b className="red-text">
-                      {num(Number(extraDisc) || 0, ar)} {settings.currency}
+                      {num(effectiveExtraDisc, ar)} {settings.currency}
                       <button
                         type="button" className="btn-sm" style={{ marginRight: 8, padding: '2px 8px' }}
                         onClick={() => { setExtraDisc(0); setShowHaggle(false); }}
@@ -1032,17 +1127,19 @@ export default function PosPage() {
                 data-k="paid"
                 type="number" min="0" step="any"
                 style={{ width: 110, textAlign: 'center' }}
-                value={paid === '' ? paidNum : paid}
+                value={paid === '' ? paymentCalc.tendered : paid}
                 onChange={(e) => setPaid(e.target.value)}
               />
             </div>
             <div className="row">
-              <span>{remaining >= 0 ? 'الباقي آجل على العميل' : 'الباقي للعميل'}</span>
-              <b className={remaining > 0 ? 'red-text' : 'green-text'}>{num(Math.abs(remaining), ar)}</b>
+              <span>{paymentCalc.shortage > 0 ? 'مبلغ ناقص — لا يُسجّل آجل' : payment === 'آجل' && remaining > 0 ? 'الباقي آجل على العميل' : paymentCalc.change > 0 ? 'الباقي للعميل' : 'المتبقي'}</span>
+              <b className={remaining > 0 || paymentCalc.shortage > 0 ? 'red-text' : 'green-text'}>{num(paymentCalc.shortage || remaining || paymentCalc.change, ar)}</b>
             </div>
+            {payment !== 'آجل' && paymentCalc.shortage === 0 && <small className="green-text">مدفوع بالكامل — لا توجد مديونية</small>}
           </div>
 
           <div className="box" style={{ display: 'grid', gap: 8 }}>
+            {!saved && stockPlan.issues.length > 0 && <div className="red-text" role="alert" style={{ fontWeight: 700 }}>⚠️ {stockPlan.issues.length} سطر رصيده غير كافٍ أو يحتاج مراجعة — الكميات المسجلة للأصناف المعروفة محسوبة بالكامل.</div>}
             {!saved ? (
               <>
                 <button className="btn-accent" style={{ justifyContent: 'center', fontSize: 16, padding: '12px' }} onClick={() => save(true)}>

@@ -1,4 +1,5 @@
 'use client';
+import { goodsRevenue, allocatedRevenue, itemCost, merchandiseProfit } from '@/lib/accounting';
 import { useEffect, useMemo, useState } from 'react';
 import { listInvoices, listProducts, getSettings } from '@/lib/db';
 import { num, fmtDate } from '@/lib/format';
@@ -45,24 +46,25 @@ export default function ReportsPage() {
     const soldCodes = new Set();
     for (const inv of filtered) {
       const sign = inv.type === 'مرتجع' ? -1 : 1;
-      if (sign < 0) returns += inv.totals?.net || 0;
-      total += sign * (inv.totals?.net || 0);
+      if (sign < 0) returns += goodsRevenue(inv);
+      total += sign * goodsRevenue(inv);
       const k = dayKey(inv.date);
       byDay[k] = byDay[k] || { count: 0, total: 0 };
       if (sign > 0) byDay[k].count++;
-      byDay[k].total += sign * (inv.totals?.net || 0);
+      byDay[k].total += sign * goodsRevenue(inv);
       const who = inv.cashier || 'غير محدد';
-      byCashier[who] = (byCashier[who] || 0) + sign * (inv.totals?.net || 0);
-      for (const it of inv.items || []) {
+      byCashier[who] = (byCashier[who] || 0) + sign * goodsRevenue(inv);
+      const revenue = allocatedRevenue(inv);
+      for (const [idx, it] of (inv.items || []).entries()) {
         const c = costByCode[String(it.code)] || 0;
         const q = Number(it.stockQty ?? it.qty) || 0;
-        cost += sign * c * q;
-        soldCodes.add(String(it.code));
+        cost += sign * itemCost(it, costByCode);
+        if (sign > 0) soldCodes.add(String(it.code));
         const key = it.code + '|' + it.name;
         byItem[key] = byItem[key] || { code: it.code, name: it.name, qty: 0, total: 0, profit: 0 };
         byItem[key].qty += sign * (Number(it.qty) || 0);
-        byItem[key].total += sign * (Number(it.total) || 0);
-        byItem[key].profit += sign * ((Number(it.price) || 0) - c) * (Number(it.qty) || 0);
+        byItem[key].total += sign * revenue[idx];
+        byItem[key].profit += sign * (revenue[idx] - itemCost(it, costByCode));
       }
     }
     const items = Object.values(byItem);
@@ -87,7 +89,7 @@ export default function ReportsPage() {
     for (const inv of invoices) {
       const sign = inv.type === 'مرتجع' ? -1 : 1;
       const k = monthKey(inv.date);
-      by[k] = (by[k] || 0) + sign * (inv.totals?.net || 0);
+      by[k] = (by[k] || 0) + sign * goodsRevenue(inv);
     }
     const keys = Object.keys(by).sort().slice(-12);
     return keys.map((k) => ({ label: monthLabel(k), value: by[k], key: k }));
@@ -97,7 +99,7 @@ export default function ReportsPage() {
     const now = new Date();
     const thisK = monthKey(now.toISOString());
     const lastK = monthKey(new Date(now.getFullYear(), now.getMonth() - 1, 1).toISOString());
-    const sum = (k) => invoices.filter((i) => monthKey(i.date) === k).reduce((s, i) => s + (i.type === 'مرتجع' ? -1 : 1) * (i.totals?.net || 0), 0);
+    const sum = (k) => invoices.filter((i) => monthKey(i.date) === k).reduce((s, i) => s + (i.type === 'مرتجع' ? -1 : 1) * goodsRevenue(i), 0);
     const t = sum(thisK), l = sum(lastK);
     return { t, l, diff: l ? Math.round(((t - l) / l) * 100) : (t > 0 ? 100 : 0) };
   }, [invoices]);

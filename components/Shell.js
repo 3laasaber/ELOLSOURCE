@@ -67,6 +67,7 @@ export default function Shell({ children }) {
     pathname.startsWith('/order/print/') ||
     pathname === '/login' ||
     pathname === '/inquiry' ||
+    pathname === '/price-kiosk' ||
     pathname === '/catalog' ||
     pathname === '/store';
 
@@ -81,6 +82,7 @@ export default function Shell({ children }) {
       }
       const r = getRole();
       setRole(r);
+      if (r !== 'admin' && localStorage.getItem('saqqa_cash_only_device') === '1' && !['/pos','/login'].includes(pathname)) { router.replace('/pos'); return; }
       const item = NAV.find((n) => n.href === pathname);
       if (item && !canSee(item, r, getSettings().perms)) {
         router.replace(ROLE_HOME[r] || '/pos');

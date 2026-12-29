@@ -82,12 +82,13 @@ export default function AccountantPage() {
     const amt = Number(payAmount) || 0;
     if (!payName) { showToast('⚠️ اختار العميل الأول'); return; }
     if (amt <= 0) { showToast('⚠️ اكتب المبلغ'); return; }
-    const p = savePayment({
+    let p;
+    try { p = savePayment({
       number: nextPaymentNumber(), date: todayISO(), customerName: payName,
       phone: data.customers.find((c) => c.name === payName)?.phone || '',
       amount: amt, method: 'نقدي', notes: 'سند — شاشة المحاسب',
       debtBefore: payDebt, debtAfter: Math.max(0, payDebt - amt),
-    });
+    }); } catch (e) { showToast('⛔ ' + e.message); return; }
     setLastPay(p); setPayAmount(''); setPayName(''); setSearch('');
     reload();
     showToast(`✅ اتحصّل ${num(amt, ar)} ${cur} من ${p.customerName}`);
@@ -113,12 +114,12 @@ export default function AccountantPage() {
     if (val === null) return;
     const amount = Number(val) || 0;
     if (amount <= 0) return;
-    savePayment({
+    try { savePayment({
       number: nextPaymentNumber(), date: todayISO(), customerName: inv.customer?.name,
       phone: inv.customer?.phone || '', amount, method: 'نقدي',
       notes: `تحصيل عن طريق المندوب ${inv.rep} — فاتورة ${inv.number}`,
       targetInvoiceId: inv.id, debtBefore: remaining, debtAfter: Math.max(0, remaining - amount),
-    });
+    }); } catch (e) { showToast('⛔ ' + e.message); return; }
     const updated = listInvoices().find((x) => x.id === inv.id);
     if (updated) saveInvoice({ ...updated, repStatus: (updated.totals?.remaining || 0) <= 0 ? 'تم التحصيل' : 'تحصيل جزئي' });
     reload();

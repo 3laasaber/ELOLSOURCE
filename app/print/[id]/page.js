@@ -1,13 +1,13 @@
 'use client';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useParams, useSearchParams, useRouter } from 'next/navigation';
 import QRCode from 'qrcode';
 import { getInvoice, getSettings, listInvoices } from '@/lib/db';
 import { invoiceLink, waMeLink, buildMessage } from '@/lib/wa';
 import InvoiceDoc from '@/components/InvoiceDoc';
 import ThermalReceipt from '@/components/ThermalReceipt';
+import { invoiceLayout } from '@/lib/invoiceLayout';
 
-const SHORT_LIMIT = 8; // فاتورة ≤ 8 أصناف بتتطبع على نص ورقة A4
 
 export default function PrintPage() {
   const { id } = useParams();
@@ -18,6 +18,7 @@ export default function PrintPage() {
   const [qr, setQr] = useState('');
   const [storeQr, setStoreQr] = useState('');
   const [paper, setPaper] = useState('a4');
+  const printing = useRef(false);
   const [nav, setNav] = useState({ first: null, prev: null, next: null, last: null, pos: 0, total: 0 });
 
   useEffect(() => {
@@ -42,9 +43,10 @@ export default function PrintPage() {
       // — وإلا فاتورة قصيرة → نص ورقة، وطويلة → ورقة كاملة
       let saved = '';
       try { saved = localStorage.getItem('saqqa_paper') || ''; } catch {}
-      setPaper(saved === 'thermal' ? 'thermal' : (inv.items || []).length <= SHORT_LIMIT ? 'a5' : 'a4');
-      const link = invoiceLink(s, inv.id);
-      if (link) QRCode.toDataURL(link, { margin: 0, width: 120 }).then(setQr).catch(() => {});
+      const layout = invoiceLayout(s.invoice);
+      setPaper(layout.paperMode !== 'auto' ? layout.paperMode : saved === 'thermal' ? 'thermal' : (inv.items || []).length <= layout.shortLimit ? 'a5' : 'a4');
+      // QR ثابت لقناة تليجرام السقا على الفاتورة المطبوعة.
+      QRCode.toDataURL('https://t.me/saberalsaka', { margin: 4, width: 240 }).then(setQr).catch(() => {});
       // QR ولينك المتجر — بيتطبع على الفاتورة عشان العميل يطلب أونلاين بسعره
       if (s.store?.showOnInvoice !== false) {
         const base = s.publicBaseUrl || (typeof window !== 'undefined' ? window.location.origin : '');
@@ -55,11 +57,19 @@ export default function PrintPage() {
   }, [id]);
 
   // الطباعة: في نسخة الديسكتوب بتطبع مباشرة على الطابعة المختارة — في المتصفح بتفتح نافذة الطباعة
-  function doPrint() {
-    if (typeof window !== 'undefined' && window.electronAPI?.print) {
-      window.electronAPI.print(settings?.printerName || '');
-    } else {
-      window.print();
+  async function doPrint() {
+    if (!invoice || printing.current) return;
+    printing.current = true;
+    try {
+      await document.fonts?.ready;
+      await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      if (window.electronAPI?.print) {
+        await window.electronAPI.print(settings?.printerName || '');
+      } else {
+        window.print();
+      }
+    } finally {
+      printing.current = false;
     }
   }
 
@@ -93,7 +103,7 @@ export default function PrintPage() {
   });
 
   return (
-    <div style={{ background: '#888', minHeight: '100vh', padding: '14px 0' }}>
+    <div className="invoice-print-shell" style={{ background: '#888', minHeight: '100vh', padding: '14px 0' }}>
       {/* الطباعة دايماً على A4 عادي (مضمونة مع كل الطابعات) — القصيرة بتطلع في النص العلوي مع خط قص */}
       <div className="print-actions no-print">
         <div className="inv-nav" style={{ margin: 0 }}>
