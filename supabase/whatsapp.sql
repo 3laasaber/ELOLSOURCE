@@ -125,7 +125,9 @@ begin
 
   select count(*) filter (where data->>'type' is distinct from 'مرتجع'),
          count(*) filter (where data->>'type' = 'مرتجع'),
-         coalesce(sum(saqqa_num(data#>>'{totals,net}')) filter (where data->>'type' is distinct from 'مرتجع'), 0),
+         -- المبيعات من غير الرصيد السابق المرحّل (زي goodsRevenue في lib/accounting.js)
+         coalesce(sum(greatest(0, round(saqqa_num(data#>>'{totals,net}') - greatest(0, saqqa_num(data#>>'{totals,prevBalance}')), 2)))
+           filter (where data->>'type' is distinct from 'مرتجع'), 0),
          coalesce(sum(saqqa_num(data#>>'{totals,net}')) filter (where data->>'type' = 'مرتجع'), 0),
          coalesce(sum(saqqa_num(data#>>'{totals,paid}')) filter (where data->>'type' is distinct from 'مرتجع'
               and coalesce(data->>'payment', '') not in ('فيزا', 'محفظة إلكترونية')), 0),

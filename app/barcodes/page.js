@@ -1,6 +1,6 @@
 'use client';
 // طباعة استيكرات باركود للأصناف
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { listProducts, getSettings } from '@/lib/db';
 import { num } from '@/lib/format';
 
@@ -10,6 +10,16 @@ const SIZES = {
   '50x25': { w: 50, h: 25 },
   '50x30': { w: 50, h: 30 },
 };
+
+// طابعات الاستيكر ٢٠٣ نقطة/بوصة = ٨ نقط في المللي. لازم سُمك كل خط يبقى عدد صحيح من النقط،
+// وإلا الطابعة بتقرّب كل خط لوحده والقارئ مابيعرفش يقرا الباركود.
+const DOT = 0.125; // مم
+const PAD = 3; // حواف الاستيكر يمين وشمال (مم)
+function barWidth(modules, labelW) {
+  const dots = Math.floor((labelW - PAD) / DOT / modules);
+  if (dots < 1) return '100%'; // كود طويل جداً على المقاس ده
+  return `${Math.min(4, dots) * DOT * modules}mm`;
+}
 
 // بدل ما الكلام الطويل يتقص ويختفي: الخط بيصغر لحد ما الكلام كله يدخل
 function fitTexts() {
@@ -27,6 +37,45 @@ function fitTexts() {
   });
 }
 
+// اتجاه الطباعة على الرول: الطابعات بتختلف في ناحية دخول الورق، فالاستيكر ممكن يطلع مقلوب
+// مع إن الملف نفسه معدول. بنلف الاستيكر هنا، والورقة بتتلف معاه في ٩٠ و٢٧٠.
+const ROTATIONS = [
+  { v: 0, label: 'معدول' },
+  { v: 180, label: 'مقلوب ١٨٠°' },
+  { v: 90, label: 'على الجنب ٩٠°' },
+  { v: 270, label: 'على الجنب التاني ٢٧٠°' },
+];
+
+// اللف من الركن مش من النص: لازم الاستيكر قبل اللف يبقى جوه حدود الورقة،
+// وإلا المتصفح بيقسمه على ورقتين وقت الطباعة ونصه بيختفي
+function turn({ w, h }, rot, mirror) {
+  const move = { 0: '', 180: `translate(${w}mm, ${h}mm) rotate(180deg)`, 90: `translate(${h}mm, 0) rotate(90deg)`, 270: `translate(0, ${w}mm) rotate(270deg)` }[rot];
+  return `${move}${mirror ? ` translate(${w}mm, 0) scaleX(-1)` : ''}`.trim() || 'none';
+}
+
+function Sticker({ p, size, rot, mirror, settings, showCo, showPrice }) {
+  const code = String(p.barcode || p.code);
+  const body = (
+    <>
+      {showCo && <div className="s-co fit-1">{settings.companyName}</div>}
+      <div className="s-name fit-2">{p.name}</div>
+      <svg className="bc-svg" data-code={code}></svg>
+      <div className="s-code">{code}</div>
+      {showPrice && <div className="s-price fit-1">{num(p.price, settings.arabicDigits)} {settings.currency}</div>}
+    </>
+  );
+  if (!size) return <div className="sticker">{body}</div>;
+  const side = rot === 90 || rot === 270;
+  return (
+    <div className="sticker-page" style={{ width: `${side ? size.h : size.w}mm`, height: `${side ? size.w : size.h}mm` }}>
+      <div className="sticker" style={{
+        width: `${size.w}mm`, height: `${size.h}mm`,
+        transform: turn(size, rot, mirror),
+      }}>{body}</div>
+    </div>
+  );
+}
+
 export default function BarcodesPage() {
   const [products, setProducts] = useState([]);
   const [settings, setSettings] = useState(null);
@@ -37,15 +86,30 @@ export default function BarcodesPage() {
   // مقاس الورق: A4 (شيت استيكرات) أو رول استيكر (استيكر لكل ورقة) — بيتفتكر على الجهاز
   const [paper, setPaper] = useState('a4');
   const [custom, setCustom] = useState({ w: 40, h: 30 });
+  const [rot, setRot] = useState(0);
+  const [mirror, setMirror] = useState(false);
+  const [preview, setPreview] = useState(false);
+  const [testOne, setTestOne] = useState(false); // استيكر واحد تجربة
+  const printing = useRef(false);
 
   useEffect(() => {
-    setProducts(listProducts());
+    const all = listProducts();
+    setProducts(all);
+    // جاي من شاشة الأصناف: الصنف والعدد جاهزين والمعاينة مفتوحة
+    const qs = new URLSearchParams(window.location.search);
+    const picked = qs.get('id') && all.find((p) => p.id === qs.get('id'));
+    if (picked) {
+      setLabels([{ product: picked, count: Math.min(2000, Math.max(1, Math.floor(Number(qs.get('n')) || 1))) }]);
+      setPreview(true);
+    }
     setSettings(getSettings());
     try {
       const saved = JSON.parse(localStorage.getItem('saqqa_label') || 'null');
       if (saved) {
         if (saved.paper) setPaper(saved.paper);
         if (saved.custom) setCustom(saved.custom);
+        if (ROTATIONS.some((r) => r.v === saved.rot)) setRot(saved.rot);
+        if (typeof saved.mirror === 'boolean') setMirror(saved.mirror);
         if (typeof saved.showCo === 'boolean') setShowCo(saved.showCo);
         if (typeof saved.showPrice === 'boolean') setShowPrice(saved.showPrice);
       }
@@ -62,6 +126,7 @@ export default function BarcodesPage() {
   // رسم الباركود بعد كل تعديل في القائمة
   useEffect(() => {
     if (!labels.length) return;
+    const labelW = paper === 'a4' ? 38 : paper === 'custom' ? custom.w : SIZES[paper].w;
     (async () => {
       const JsBarcode = (await import('jsbarcode')).default;
       document.querySelectorAll('.bc-svg').forEach((el) => {
@@ -73,7 +138,8 @@ export default function BarcodesPage() {
             margin: 0,
             displayValue: false,
           });
-          // الباركود بيتمط على مساحة الاستيكر بالظبط
+          // الطول بيتمط على المساحة الفاضية، والعرض على قد نقط الطابعة
+          el.style.width = barWidth(parseFloat(el.getAttribute('width')) / 2, labelW);
           el.setAttribute('preserveAspectRatio', 'none');
           el.removeAttribute('width');
           el.removeAttribute('height');
@@ -81,12 +147,36 @@ export default function BarcodesPage() {
       });
       fitTexts();
     })();
-  }, [labels, showPrice, showCo, paper, custom.w, custom.h]);
+  }, [labels, showPrice, showCo, paper, custom.w, custom.h, rot, preview]);
+
+  // Esc بيقفل المعاينة
+  useEffect(() => {
+    if (!preview) { setTestOne(false); return; }
+    const onKey = (e) => { if (e.key === 'Escape') setPreview(false); };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [preview]);
+
+  // الطباعة: كلها أو استيكر واحد تجربة (الباقي بيتخفي في الطباعة بس)
+  async function doPrint(one) {
+    if (printing.current) return;
+    printing.current = true;
+    setTestOne(one);
+    try {
+      await document.fonts?.ready;
+      await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+      window.print();
+    } finally {
+      // testOne مش بيتصفّر هنا: في الموبايل والديسكتوب print() ممكن ترجع قبل ما الورق يتجهّز
+      printing.current = false;
+    }
+  }
 
   if (!settings) return null;
   const size = paper === 'a4' ? null : paper === 'custom' ? custom : SIZES[paper];
-
-  const ar = settings.arabicDigits;
+  const side = rot === 90 || rot === 270;
+  const pageW = size && (side ? size.h : size.w);
+  const pageH = size && (side ? size.w : size.h);
 
   const filtered = q
     ? products.filter((p) => p.name.includes(q) || String(p.code).includes(q)).slice(0, 10)
@@ -138,7 +228,7 @@ export default function BarcodesPage() {
               </tbody>
             </table>
             <div style={{ display: 'flex', gap: 10, marginTop: 12, alignItems: 'center' }}>
-              <button className="btn-accent" onClick={() => window.print()}>🖨️ طباعة ({allStickers.length} استيكر)</button>
+              <button className="btn-accent" onClick={() => setPreview(true)}>👁️ معاينة وطباعة ({allStickers.length} استيكر)</button>
               <label style={{ display: 'flex', gap: 6, alignItems: 'center', cursor: 'pointer' }}>
                 <input type="checkbox" style={{ width: 'auto' }} checked={showPrice} onChange={(e) => { setShowPrice(e.target.checked); remember({ showPrice: e.target.checked }); }} />
                 السعر
@@ -175,22 +265,54 @@ export default function BarcodesPage() {
         )}
       </div>
 
-      {size && (
-        <style>{`@media print { @page { size: ${size.w}mm ${size.h}mm; margin: 0; } .shell, .main { display: block !important; } }`}</style>
-      )}
-      <div className={size ? 'sticker-sheet roll' : 'sticker-sheet'}>
-        {allStickers.map((p, i) => {
-          const code = String(p.barcode || p.code);
-          return (
-            <div className="sticker" key={i} style={size ? { width: `${size.w}mm`, height: `${size.h}mm` } : undefined}>
-              {showCo && <div className="s-co fit-1">{settings.companyName}</div>}
-              <div className="s-name fit-2">{p.name}</div>
-              <svg className="bc-svg" data-code={code}></svg>
-              <div className="s-code">{code}</div>
-              {showPrice && <div className="s-price fit-1">{num(p.price, ar)} {settings.currency}</div>}
+      {preview && allStickers.length > 0 && (
+        <div className="dlg-overlay no-print" onClick={() => setPreview(false)}>
+          <div className="dlg-box label-preview" role="dialog" aria-label="معاينة قبل الطباعة" onClick={(e) => e.stopPropagation()}>
+            <h3>👁️ معاينة قبل الطباعة</h3>
+            <div className="lp-stage">
+              <div className="lp-paper" style={{ zoom: size ? Math.min(2.4, 95 / Math.max(size.w, size.h)) : 1.6 }}>
+                <Sticker p={allStickers[0]} size={size} rot={rot} mirror={mirror} settings={settings} showCo={showCo} showPrice={showPrice} />
+              </div>
             </div>
-          );
-        })}
+            <p className="muted lp-note">
+              {size
+                ? `${allStickers.length} استيكر، مقاس ${size.w}×${size.h} مم. الشكل اللي فوق هو اللي رايح للطابعة.`
+                : `${allStickers.length} استيكر على ورق A4.`}
+            </p>
+            {size && (
+              <>
+                <b>اتجاه الطباعة</b>
+                <div className="lp-rots">
+                  {ROTATIONS.map((r) => (
+                    <button key={r.v} type="button" aria-pressed={rot === r.v} className={rot === r.v ? 'btn-primary' : ''}
+                      onClick={() => { setRot(r.v); remember({ rot: r.v }); }}>{r.label}</button>
+                  ))}
+                </div>
+                <label className="lp-mirror">
+                  <input type="checkbox" checked={mirror} onChange={(e) => { setMirror(e.target.checked); remember({ mirror: e.target.checked }); }} />
+                  الكلام بيطلع معكوس زي المراية
+                </label>
+                <p className="muted lp-note">
+                  اطبع استيكر واحد تجربة. لو طلع مقلوب غيّر الاتجاه وجرّب تاني، والاختيار هيتحفظ على الجهاز ده.
+                </p>
+              </>
+            )}
+            <div className="lp-actions">
+              <button className="btn-accent" onClick={() => doPrint(false)}>🖨️ اطبع الكل ({allStickers.length})</button>
+              {size && <button className="btn-primary" onClick={() => doPrint(true)}>🧪 استيكر واحد تجربة</button>}
+              <button onClick={() => setPreview(false)}>رجوع</button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {size && (
+        <style>{`@media print { @page { size: ${pageW}mm ${pageH}mm; margin: 0; } .shell, .main { display: block !important; } }`}</style>
+      )}
+      <div className={`sticker-sheet${size ? ' roll' : ''}${testOne ? ' test-one' : ''}`}>
+        {allStickers.map((p, i) => (
+          <Sticker key={i} p={p} size={size} rot={rot} mirror={mirror} settings={settings} showCo={showCo} showPrice={showPrice} />
+        ))}
       </div>
     </div>
   );

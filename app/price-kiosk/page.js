@@ -1,10 +1,21 @@
 'use client';
 import {useEffect,useRef,useState} from 'react';
+import {useRouter} from 'next/navigation';
 import {listPublicProducts,syncPublicProducts,fetchSettingsCloud,cloudConfigFromHash} from '@/lib/db';
 import styles from './kiosk.module.css';
 export default function PriceKiosk(){
   const [code,setCode]=useState(''),[result,setResult]=useState(null),[status,setStatus]=useState('جاري تحميل الأسعار'),[currency,setCurrency]=useState('ج.م'),[full,setFull]=useState(false),[logo,setLogo]=useState('/logo.jpg'),[company,setCompany]=useState('السقا للأدوات المنزلية');
   const input=useRef(null),products=useRef([]),timer=useRef(null),busy=useRef(false);
+  const router=useRouter();
+  const [staff,setStaff]=useState(false); // مفتوحة من جوه البرنامج؟ نعرض زر خروج
+  useEffect(()=>{setStaff(sessionStorage.getItem('saqqa_authed')==='1');},[]);
+  // الشاشة قدام العملاء، فالخروج بيرجع لكلمة السر مش للبرنامج مفتوح
+  async function exit(e){
+    e.stopPropagation();
+    ['saqqa_authed','saqqa_role','saqqa_cashier_name','saqqa_trail'].forEach(k=>sessionStorage.removeItem(k));
+    try{if(document.fullscreenElement)await document.exitFullscreen();}catch{}
+    router.replace('/login');
+  }
   const focus=()=>input.current?.focus({preventScroll:true});
   useEffect(()=>{
     let active=true;
@@ -59,6 +70,7 @@ export default function PriceKiosk(){
             <path d="M179 92h42l-7 36h-28zM200 92V37M200 59q-28-4-25-27 24 2 25 27M200 73q28-4 25-28-24 3-25 28"/>
           </g>
         </svg>
+        {staff&&<button className={styles.exit} type="button" title="رجوع للبرنامج (بكلمة السر)" onClick={exit}>↩ رجوع</button>}
         <button className={styles.fullscreen} type="button" aria-label={full?'خروج من ملء الشاشة':'ملء الشاشة'} title={full?'خروج من ملء الشاشة':'ملء الشاشة'} onClick={e=>{e.stopPropagation();fullscreen();}}>
           <svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><path d={full?'M3 9h6V3m6 0v6h6M3 15h6v6m6 0v-6h6':'M9 3H3v6m12-6h6v6M3 15v6h6m12-6v6h-6'}/></svg>
         </button>

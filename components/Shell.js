@@ -32,6 +32,23 @@ import { NAV, NAV_GROUPS, HOME, canSee } from '@/lib/nav';
 // حالة التشغيل بتفضل طول ما التاب مفتوح (مش بتتصفّر مع التنقل بين الصفحات)
 const _boot = { done: false, lastPull: 0 };
 
+// خط سير الصفحات جوه البرنامج لزر الرجوع. مش بنستخدم router.back() لأنه ممكن يرجّع
+// لصفحة طباعة فيها auto=1 فتطبع تاني لوحدها، أو لصفحة الدخول.
+const TRAIL_KEY = 'saqqa_trail';
+let _popped = false; // آخر تنقل كان بزر رجوع المتصفح؟
+const readTrail = () => { try { return JSON.parse(sessionStorage.getItem(TRAIL_KEY) || '[]'); } catch { return []; } };
+const writeTrail = (t) => { try { sessionStorage.setItem(TRAIL_KEY, JSON.stringify(t.slice(-30))); } catch {} };
+const trailPath = (u) => String(u || '').split('?')[0];
+function visit(url) {
+  const t = readTrail();
+  const popped = _popped;
+  _popped = false;
+  if (trailPath(t[t.length - 1]) === trailPath(url)) t[t.length - 1] = url;
+  else if (popped && trailPath(t[t.length - 2]) === trailPath(url)) t.pop();
+  else t.push(url);
+  writeTrail(t);
+}
+
 const ROLE_HOME = { admin: '/', cashier: '/', accountant: '/' };
 const ROLE_LABEL = { admin: '👑 أدمن — نظام الكاشير', cashier: '💼 كاشير — نظام الكاشير', accountant: '🧮 برنامج المحاسب' };
 
@@ -71,6 +88,12 @@ export default function Shell({ children }) {
     pathname === '/catalog' ||
     pathname === '/store';
 
+  useEffect(() => {
+    const on = () => { _popped = true; };
+    window.addEventListener('popstate', on);
+    return () => window.removeEventListener('popstate', on);
+  }, []);
+
   // فحص الصلاحيات فقط — خفيف، بيتنفذ مع كل تنقل
   useEffect(() => {
     setCloud(cloudEnabled());
@@ -88,6 +111,7 @@ export default function Shell({ children }) {
         router.replace(ROLE_HOME[r] || '/pos');
         return;
       }
+      if (!pathname.startsWith('/payments/print/')) visit(pathname + window.location.search);
       // عدد النواقص للبادج (خفيف — بيتحسب مع كل تنقل عشان يفضل محدّث)
       try {
         const st = getSettings();
@@ -313,11 +337,21 @@ export default function Shell({ children }) {
     }
   }, []);
 
+  function goBack() {
+    const t = readTrail();
+    // على صفحة طباعة السند: آخر حاجة في الخط هي الصفحة اللي قبلها
+    if (trailPath(t[t.length - 1]) === pathname) t.pop();
+    writeTrail(t);
+    router.push(t[t.length - 1] || '/');
+  }
+
   if (bare) return <>{children}</>;
   if (!ready) return null;
 
   const current = pathname === '/' ? HOME : NAV.find((n) => n.href === pathname);
   const s = getSettings();
+  // جهاز البيع بس: مالوش صفحات تانية يرجعلها
+  const cashOnly = role !== 'admin' && localStorage.getItem('saqqa_cash_only_device') === '1';
   const visibleNav = NAV.filter((n) => canSee(n, role, s.perms));
 
   async function unlock(e) {
@@ -421,6 +455,9 @@ export default function Shell({ children }) {
       <div className="main">
         <header className="topbar no-print">
           <button className="menu-btn" title="القايمة" onClick={() => setMenuOpen(true)}>☰</button>
+          {pathname !== '/' && !cashOnly && (
+            <button className="back-btn" title="رجوع للصفحة اللي قبلها" onClick={goBack}>↩ رجوع</button>
+          )}
           <div className="title">{current ? current.title : s.companyName}</div>
           <div className="meta">
             <GlobalSearch />
@@ -446,6 +483,7 @@ export default function Shell({ children }) {
                 sessionStorage.removeItem('saqqa_authed');
                 sessionStorage.removeItem('saqqa_role');
                 sessionStorage.removeItem('saqqa_cashier_name');
+                sessionStorage.removeItem(TRAIL_KEY);
                 router.replace('/login');
               }}
             >
@@ -460,6 +498,7 @@ export default function Shell({ children }) {
               sessionStorage.removeItem('saqqa_authed');
               sessionStorage.removeItem('saqqa_role');
               sessionStorage.removeItem('saqqa_cashier_name');
+                sessionStorage.removeItem(TRAIL_KEY);
               router.replace('/login');
             }}>🔑 دخول تاني</button>
           </div>

@@ -66,6 +66,16 @@ export default function WhatsappPage() {
     }
   }
 
+  // التشغيل من السيرفر بيوقف إرسال البرنامج نفسه، فمش بنفعّله غير لما نتأكد إن السيرفر متجهّز
+  async function toggleServerReport(on) {
+    if (on) {
+      const sb = getSupabase();
+      const { error } = sb ? await sb.rpc('saqqa_daily_report_preview') : { error: true };
+      if (error) { setPreview('❌ التقرير من السيرفر لسه ماتفعّلش على الداتابيز، فالتقرير هيفضل يتبعت من البرنامج.'); return; }
+    }
+    setSettings(saveSettings({ dailyReport: { ...settings.dailyReport, server: on } }));
+  }
+
   async function loadPreview() {
     try {
       const sb = getSupabase();
@@ -192,7 +202,7 @@ export default function WhatsappPage() {
           </label>
           <label style={{ display: 'flex', gap: 8, alignItems: 'center', marginBottom: 8, cursor: 'pointer' }}>
             <input type="checkbox" style={{ width: 'auto' }} checked={!!settings.dailyReport.server}
-              onChange={(e) => setSettings(saveSettings({ dailyReport: { ...settings.dailyReport, server: e.target.checked } }))} />
+              onChange={(e) => toggleServerReport(e.target.checked)} />
             يتبعت من السيرفر (حتى لو البرنامج مقفول)
           </label>
           <p className="muted" style={{ fontSize: 12 }}>

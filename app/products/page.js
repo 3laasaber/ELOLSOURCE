@@ -15,6 +15,7 @@ import {
 } from '@/lib/db';
 import { verifyAdminPassword } from '@/lib/auth';
 import { num } from '@/lib/format';
+import { NAV, canSee } from '@/lib/nav';
 import { parsePdfProducts } from '@/lib/pdfImport';
 import { confirmBox, dangerBox, promptBox } from '@/lib/ui';
 
@@ -45,6 +46,7 @@ export default function ProductsPage() {
   const [products, setProducts] = useState([]);
   const [settings, setSettings] = useState(null);
   const [form, setForm] = useState(empty);
+  const [labelCount, setLabelCount] = useState(''); // عدد استيكرات الباركود اللي هتتطبع مع الحفظ
   const [qInput, setQInput] = useState(() => {
     if (typeof window === 'undefined') return '';
     return new URLSearchParams(window.location.search).get('q') || ''; // بحث سريع بيجيب هنا بالكود
@@ -164,7 +166,8 @@ export default function ProductsPage() {
   function submit(e) {
     e.preventDefault();
     if (!form.code || !form.name) { setMsg('⚠️ الكود والاسم مطلوبين'); return; }
-    saveProduct({
+    const andPrint = e.nativeEvent?.submitter?.value === 'print';
+    const row = saveProduct({
       ...form,
       price: Number(form.price) || 0,
       cost: Number(form.cost) || 0,
@@ -176,8 +179,11 @@ export default function ProductsPage() {
       packPrice: Number(form.packPrice) || 0,
     });
     setForm(empty);
+    setLabelCount('');
     setMsg('✅ تم الحفظ');
     reload();
+    // بيفتح معاينة الاستيكر على الصنف ده بالعدد المطلوب
+    if (andPrint) router.push(`/barcodes?id=${encodeURIComponent(row.id)}&n=${labelsToPrint}`);
   }
 
   // تعبئة سعر النقدي بالجملة = سعر البيع + نسبة%
@@ -324,6 +330,9 @@ export default function ProductsPage() {
 
   // الفورم بيفتح لوحده وانت بتعدّل صنف
   const formOpen = showForm || !!form.id;
+  // العدد فاضي؟ يبقى على قد المخزون (استيكر لكل قطعة)
+  const labelsToPrint = Math.min(2000, Math.max(1, Math.floor(Number(labelCount) || Number(form.stock) || 1)));
+  const canLabel = canSee(NAV.find((n) => n.href === '/barcodes'), getRole(), settings.perms);
 
   return (
     <div>
@@ -371,8 +380,13 @@ export default function ProductsPage() {
               </>
             )}
           </div>
-          <div style={{ display: 'flex', gap: 8 }}>
-            <button className="btn-green">💾 حفظ</button>
+          {canLabel && (
+            <label className="field"><span>عدد استيكرات الباركود</span>
+              <input type="number" min="1" max="2000" step="1" value={labelCount} onChange={(e) => setLabelCount(e.target.value)} placeholder={String(labelsToPrint)} /></label>
+          )}
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', gridColumn: 'span 2' }}>
+            <button className="btn-green" value="save">💾 حفظ</button>
+            {canLabel && <button className="btn-accent" value="print">🏷️ حفظ وطباعة الباركود ({num(labelsToPrint, ar)})</button>}
             {form.id && <button type="button" onClick={() => setForm(empty)}>إلغاء</button>}
           </div>
         </form>
