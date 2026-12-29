@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { listProducts, getSettings } from '@/lib/db';
 import { num } from '@/lib/format';
-import { LANGS, DEFAULT_RAW, canRaw, renderLabel, buildJob, calibrateJob } from '@/lib/labelRaw';
+import { LANGS, DEFAULT_RAW, canRaw, guessLang, renderLabel, buildJob, calibrateJob } from '@/lib/labelRaw';
 
 const SIZES = {
   '38x25': { w: 38, h: 25 },
@@ -133,12 +133,20 @@ export default function BarcodesPage() {
     try {
       const saved = JSON.parse(localStorage.getItem('saqqa_label') || 'null');
       if (saved) {
-        if (saved.raw) setRaw({ ...DEFAULT_RAW, ...saved.raw });
         if (saved.fine) setFine({ ...FINE, ...saved.fine });
         if (saved.paper) setPaper(saved.paper);
         if (saved.custom) setCustom(saved.custom);
         if (ROTATIONS.some((r) => r.v === saved.rot)) setRot(saved.rot);
         if (typeof saved.mirror === 'boolean') setMirror(saved.mirror);
+        if (saved.raw?.v === 2) setRaw({ ...DEFAULT_RAW, ...saved.raw });
+        else if (canRaw()) {
+          // أول مرة بعد دعم Phomemo: اللف والتحريك القدام كانوا عشان إعدادات الويندوز، ونوع الطابعة كان غلط
+          const name = saved.raw?.printer || '';
+          const next = { ...DEFAULT_RAW, on: saved.raw?.on ?? true, printer: name, lang: guessLang(name) };
+          const f = { ...FINE, ...saved.fine, dx: 0, dy: 0 };
+          setRaw(next); setRot(0); setMirror(false); setFine(f);
+          remember({ raw: next, rot: 0, mirror: false, fine: f });
+        }
         if (typeof saved.retail === 'boolean') setRetail(saved.retail);
         if (typeof saved.showCo === 'boolean') setShowCo(saved.showCo);
         if (typeof saved.showPrice === 'boolean') setShowPrice(saved.showPrice);
@@ -197,6 +205,7 @@ export default function BarcodesPage() {
   }
   const pageMm = () => (rot === 90 || rot === 270 ? { w: sizeNow.h, h: sizeNow.w } : sizeNow);
   const directPrint = (one) => sendRaw(async () => {
+    if (raw.lang === 'phomemo' && pageMm().w > 50) throw new Error('الاستيكر أعرض من الطابعة دي (آخرها ٥٠ مم)');
     const jobs = [];
     for (const l of one ? [{ ...labels[0], count: 1 }] : labels) {
       const r = await labelJob(l.product);
@@ -371,14 +380,14 @@ export default function BarcodesPage() {
                 <label className="opt-check"><input type="checkbox" checked={raw.on} onChange={(e) => tuneRaw({ on: e.target.checked })} /><span>⚡ طباعة مباشرة<small className="muted">البرنامج بيتحكم في الطابعة بنفسه، من غير إعدادات الويندوز</small></span></label>
                 {raw.on && (
                   <>
-                    <label className="field"><span>طابعة الاستيكر</span><select value={raw.printer} onChange={(e) => tuneRaw({ printer: e.target.value, lang: /zebra|zdesigner|zpl/i.test(e.target.value) ? 'zpl' : 'tspl' })}><option value="">اختار...</option>{printers.map((p) => <option key={p}>{p}</option>)}</select></label>
+                    <label className="field"><span>طابعة الاستيكر</span><select value={raw.printer} onChange={(e) => tuneRaw({ printer: e.target.value, lang: guessLang(e.target.value) })}><option value="">اختار...</option>{printers.map((p) => <option key={p}>{p}</option>)}</select></label>
+                    <label className="field"><span>نوعها (لو غلط بيطلع ورق فاضي أو رموز)</span><select value={raw.lang} onChange={(e) => tuneRaw({ lang: e.target.value, ...(e.target.value === 'phomemo' ? { dpi: 203 } : {}) })}>{Object.entries(LANGS).map(([k, t]) => <option key={k} value={k}>{t}</option>)}</select></label>
                     <details>
-                      <summary>طلعت رموز أو ورق فاضي؟</summary>
-                      <label className="opt-row"><span>لغة الطابعة</span><select style={{ width: 'auto' }} value={raw.lang} onChange={(e) => tuneRaw({ lang: e.target.value })}>{Object.entries(LANGS).map(([k, t]) => <option key={k} value={k}>{t}</option>)}</select></label>
-                      <label className="opt-row"><span>دقة الطابعة</span><select style={{ width: 'auto' }} value={raw.dpi} onChange={(e) => tuneRaw({ dpi: Number(e.target.value) })}><option value={203}>203 (أغلب الطابعات)</option><option value={300}>300</option></select></label>
+                      <summary>ضبط الورق والسواد</summary>
+                      {raw.lang !== 'phomemo' && <label className="opt-row"><span>دقة الطابعة</span><select style={{ width: 'auto' }} value={raw.dpi} onChange={(e) => tuneRaw({ dpi: Number(e.target.value) })}><option value={203}>203 (أغلب الطابعات)</option><option value={300}>300</option></select></label>}
                       <label className="opt-row"><span>المسافة بين الاستيكرات (مم)</span><input type="number" min="0" max="10" step="0.5" style={{ width: 80 }} value={raw.gap} onChange={(e) => tuneRaw({ gap: Math.max(0, Math.min(10, Number(e.target.value) || 0)) })} /></label>
                       <label className="opt-row"><span>درجة السواد {raw.density}</span><input type="range" min="1" max="15" value={raw.density} onChange={(e) => tuneRaw({ density: Number(e.target.value) })} /></label>
-                      <button type="button" onClick={calibrate}>📏 خلّي الطابعة تقيس الورق</button>
+                      {raw.lang !== 'phomemo' && <button type="button" onClick={calibrate}>📏 خلّي الطابعة تقيس الورق</button>}
                     </details>
                   </>
                 )}
