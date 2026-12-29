@@ -25,6 +25,7 @@ import {
   customerAccountLocal,
 } from '@/lib/db';
 import { num, fmtDate, fmtTime } from '@/lib/format';
+import { saleUnitPrice, offerNote } from '@/lib/salePricing';
 import { repLogin } from '@/lib/auth';
 import BarcodeScanner from '@/components/BarcodeScanner';
 import ImageZoom from '@/components/ImageZoom';
@@ -138,16 +139,16 @@ export default function InquiryPage() {
   }, [online]);
 
   // السعر حسب نوع العميل: تاجر جملة = سعر البيع · غيره = سعر النقدي
-  function priceOf(p, c = cust) {
-    if (c?.priceType === 'تاجر جملة') return Number(p.price) || 0;
-    return Number(p.priceRetail) > 0 ? Number(p.priceRetail) : (Number(p.price) || 0);
+  // وبالعروض وأسعار الكميات زي فاتورة البيع
+  function priceOf(p, qty = 1, c = cust) {
+    return saleUnitPrice(p, c?.priceType === 'تاجر جملة' ? 'wholesale' : 'retail', '', qty);
   }
 
   const cartRows = useMemo(() => {
     const out = [];
     for (const [code, qty] of Object.entries(cart)) {
       const p = products.find((x) => String(x.code) === String(code));
-      if (p && qty > 0) out.push({ p, qty, line: qty * priceOf(p) });
+      if (p && qty > 0) out.push({ p, qty, line: Math.round(qty * priceOf(p, qty) * 100) / 100 });
     }
     return out;
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -184,7 +185,7 @@ export default function InquiryPage() {
       rep: repName,
       notes: notes.trim(),
       items: cartRows.map((r) => ({
-        code: r.p.code, name: r.p.name, qty: r.qty, price: priceOf(r.p), total: r.line,
+        code: r.p.code, name: r.p.name, qty: r.qty, price: priceOf(r.p, r.qty), total: r.line,
       })),
       total: Math.round(cartTotal * 100) / 100,
     };
@@ -455,6 +456,7 @@ export default function InquiryPage() {
             <div style={{ textAlign: 'left', display: 'flex', alignItems: 'center', gap: 10 }}>
               <div>
                 <div className="i-price">{num(priceOf(p), ar)} <small>{settings.currency}</small></div>
+                {offerNote(p, (n) => num(n, ar)) && <small className="green-text">🎁 {offerNote(p, (n) => num(n, ar))}</small>}
                 {settings.perms?.showStockInquiry && (
                   <span className={`badge ${(Number(p.stock) || 0) > 0 ? 'green' : 'red'}`}>
                     {(Number(p.stock) || 0) > 0 ? `متوفر ${num(p.stock, ar)}` : 'نافد'}
@@ -642,7 +644,7 @@ export default function InquiryPage() {
                 <div key={r.p.code} className="cart-row">
                   <div className="cart-name">
                     <b>{r.p.name}</b>
-                    <small>{num(priceOf(r.p), ar)} {settings.currency} × {num(r.qty, ar)} = <b>{num(r.line, ar)}</b></small>
+                    <small>{num(priceOf(r.p, r.qty), ar)} {settings.currency} × {num(r.qty, ar)} = <b>{num(r.line, ar)}</b></small>
                   </div>
                   <div className="qty-box">
                     <button onClick={() => addToCart(r.p, -1)}>−</button>

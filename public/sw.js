@@ -10,6 +10,7 @@ const ROUTES = [
   '/stocktake', '/dayclose', '/audit', '/barcodes', '/reports', '/whatsapp',
   '/settings', '/admin', '/accountant', '/inquiry', '/item', '/quotes',
   '/cheques', '/staff', '/offers', '/complete', '/top-customers',
+  '/kits', '/waste', '/targets', '/capital', '/tasks',
   '/logo.jpg', '/icon-192.png', '/icon-512.png', '/manifest.json', '/rep-manifest.json',
 ];
 

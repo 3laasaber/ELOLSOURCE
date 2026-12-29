@@ -8,6 +8,7 @@ import {
 } from '@/lib/db';
 import { useLazyImages } from '@/lib/useLazyImages';
 import { num, normalizePhone } from '@/lib/format';
+import { saleUnitPrice, offerNote } from '@/lib/salePricing';
 
 export default function StorePage() {
   const [products, setProducts] = useState([]);
@@ -59,13 +60,13 @@ export default function StorePage() {
   const minOrder = Number(settings.store?.minOrder) || 0;
 
   // المتجر لتجار الجملة → سعر البيع
-  const priceOf = (p) => (Number(p.price) || 0);
+  const priceOf = (p, qty = 1) => saleUnitPrice(p, 'wholesale', '', qty);
 
   const cartItems = Object.entries(cart)
     .filter(([, qty]) => qty > 0)
     .map(([code, qty]) => ({ p: products.find((x) => String(x.code) === code), qty }))
     .filter((x) => x.p);
-  const cartTotal = cartItems.reduce((s, x) => s + x.qty * priceOf(x.p), 0);
+  const cartTotal = cartItems.reduce((s, x) => s + x.qty * priceOf(x.p, x.qty), 0);
   const cartCount = cartItems.reduce((s, x) => s + x.qty, 0);
 
   const setQty = (code, v) => setCart((c) => ({ ...c, [code]: Math.max(0, Number(v) || 0) }));
@@ -73,7 +74,7 @@ export default function StorePage() {
 
   const shopPhone = normalizePhone((String(settings.phones || '').match(/01[0-9]{9}/) || [''])[0]);
   function waLink(orderNo) {
-    const lines = cartItems.map((x) => `• ${x.p.name} × ${x.qty} = ${num(x.qty * priceOf(x.p))} ${cur}`);
+    const lines = cartItems.map((x) => `• ${x.p.name} × ${x.qty} = ${num(x.qty * priceOf(x.p, x.qty))} ${cur}`);
     const msg = `🛒 طلب تاجر رقم ${orderNo || ''}\nالاسم: ${name}\nتليفون: ${phone}\n${notes ? 'ملاحظات: ' + notes + '\n' : ''}━━━━━━━━\n${lines.join('\n')}\n━━━━━━━━\nالإجمالي: ${num(cartTotal)} ${cur}`;
     return shopPhone ? `https://wa.me/${shopPhone}?text=${encodeURIComponent(msg)}` : `https://wa.me/?text=${encodeURIComponent(msg)}`;
   }
@@ -88,7 +89,7 @@ export default function StorePage() {
       const order = {
         trader: { name: name.trim(), phone: phone.trim() },
         notes: notes.trim(),
-        items: cartItems.map((x) => ({ code: x.p.code, name: x.p.name, qty: x.qty, price: priceOf(x.p), total: x.qty * priceOf(x.p) })),
+        items: cartItems.map((x) => ({ code: x.p.code, name: x.p.name, qty: x.qty, price: priceOf(x.p, x.qty), total: x.qty * priceOf(x.p, x.qty) })),
         total: cartTotal,
       };
       const saved = await submitStoreOrder(order);
@@ -133,13 +134,15 @@ export default function StorePage() {
 
       <div className="store-grid">
         {filtered.map((p) => {
-          const price = priceOf(p);
           const inCart = Number(cart[p.code]) || 0;
+          const price = priceOf(p, inCart || 1);
+          const note = offerNote(p, (n) => num(n, ar));
           return (
             <div key={p.id} className="store-card">
               {imgOf(p) ? <img src={imgOf(p)} alt="" className="store-img" loading="lazy" /> : <div className="store-img store-noimg">📦</div>}
               <div className="store-name" title={p.name}>{p.name}</div>
-              <div className="store-price">{num(price, ar)} <small>{cur}</small></div>
+              <div className="store-price">{num(price, ar)} <small>{cur}</small>{price < Number(p.price) && <s className="muted" style={{ fontSize: 13, marginRight: 6 }}>{num(p.price, ar)}</s>}</div>
+              {note && <div className="green-text" style={{ fontSize: 12, fontWeight: 700 }}>🎁 {note}</div>}
               {inCart > 0 ? (
                 <div className="store-qty">
                   <button onClick={() => setQty(p.code, inCart - 1)}>−</button>
@@ -170,7 +173,7 @@ export default function StorePage() {
               {cartItems.map((x) => (
                 <div key={x.p.code} className="store-cartrow">
                   <span>{x.p.name}</span>
-                  <span>{num(x.qty, ar)} × {num(priceOf(x.p), ar)} = <b>{num(x.qty * priceOf(x.p), ar)}</b></span>
+                  <span>{num(x.qty, ar)} × {num(priceOf(x.p, x.qty), ar)} = <b>{num(x.qty * priceOf(x.p, x.qty), ar)}</b></span>
                   <button className="btn-sm btn-red" onClick={() => setQty(x.p.code, 0)}>✕</button>
                 </div>
               ))}

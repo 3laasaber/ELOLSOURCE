@@ -329,7 +329,8 @@ begin
       select jsonb_strip_nulls(jsonb_build_object('id', id, 'updated_at', updated_at,
         'code', data->'code', 'name', data->'name', 'price', data->'price', 'priceRetail', data->'priceRetail',
         'stock', data->'stock', 'category', data->'category', 'barcode', data->'barcode', 'packName', data->'packName',
-        'packQty', data->'packQty', 'packPrice', data->'packPrice', 'hidden', data->'hidden')) x
+        'packQty', data->'packQty', 'packPrice', data->'packPrice', 'hidden', data->'hidden',
+        'offer', data->'offer', 'tiers', data->'tiers')) x
       from public.products
       where p_since is null or (updated_at, id) > (p_since, coalesce(p_after, ''))
       order by updated_at, id limit lim) s;

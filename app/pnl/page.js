@@ -5,6 +5,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { listInvoices, listProducts, listExpenses, getSettings } from '@/lib/db';
 import { num } from '@/lib/format';
 import { exportExcel } from '@/lib/excel';
+import { listWaste } from '@/lib/waste';
 
 function monthKey(iso) {
   const d = new Date(iso);
@@ -17,6 +18,7 @@ export default function PnlPage() {
   const [invoices, setInvoices] = useState([]);
   const [products, setProducts] = useState([]);
   const [expenses, setExpenses] = useState([]);
+  const [waste, setWaste] = useState([]);
   const [settings, setSettings] = useState(null);
   const [month, setMonth] = useState('');
 
@@ -24,6 +26,7 @@ export default function PnlPage() {
     setInvoices(listInvoices());
     setProducts(listProducts());
     setExpenses(listExpenses());
+    setWaste(listWaste());
     setSettings(getSettings());
     setMonth(monthKey(new Date().toISOString()));
   }, []);
@@ -33,9 +36,10 @@ export default function PnlPage() {
     const set = new Set();
     invoices.forEach((i) => set.add(monthKey(i.date)));
     expenses.forEach((e) => set.add(monthKey(e.date)));
+    waste.forEach((w) => set.add(monthKey(w.date)));
     set.add(monthKey(new Date().toISOString()));
     return [...set].sort().reverse();
-  }, [invoices, expenses]);
+  }, [invoices, expenses, waste]);
 
   const pnl = useMemo(() => {
     if (!month) return null;
@@ -55,14 +59,15 @@ export default function PnlPage() {
     const byCat = {};
     for (const e of expRows) { const k = e.desc || 'أخرى'; byCat[k] = (byCat[k] || 0) + (Number(e.amount) || 0); }
     const gross = sales - cogs;
-    const net = gross - expTotal;
+    const lost = waste.filter((w) => monthKey(w.date) === month).reduce((s, w) => s + (Number(w.value) || 0), 0);
+    const net = gross - expTotal - lost;
     return {
-      sales, returns, cogs, gross, expTotal, net, invCount,
+      sales, returns, cogs, gross, expTotal, lost, net, invCount,
       margin: sales > 0 ? Math.round((net / sales) * 100) : 0,
       grossMargin: sales > 0 ? Math.round((gross / sales) * 100) : 0,
       byCat: Object.entries(byCat).sort((a, b) => b[1] - a[1]),
     };
-  }, [month, invoices, products, expenses]);
+  }, [month, invoices, products, expenses, waste]);
 
   if (!settings || !pnl) return null;
   const ar = settings.arabicDigits;
@@ -92,6 +97,7 @@ export default function PnlPage() {
               ['( − ) تكلفة البضاعة المباعة', -Math.round(pnl.cogs)],
               ['مجمل الربح', Math.round(pnl.gross)],
               ['( − ) المصروفات', -Math.round(pnl.expTotal)],
+              ['( − ) هالك وكسر', -Math.round(pnl.lost)],
               ['صافي الربح', Math.round(pnl.net)],
               ['هامش الربح %', pnl.margin],
               [],
@@ -115,6 +121,7 @@ export default function PnlPage() {
             <tr><td>📦 ( − ) تكلفة البضاعة المباعة</td><td className="pnl-num red-text">-{money(pnl.cogs)}</td></tr>
             <tr className="pnl-total green"><td>💰 مجمل الربح <span className="muted">(هامش {num(pnl.grossMargin, ar)}%)</span></td><td className="pnl-num">{money(pnl.gross)}</td></tr>
             <tr><td>💸 ( − ) المصروفات</td><td className="pnl-num red-text">-{money(pnl.expTotal)}</td></tr>
+            {pnl.lost > 0 && <tr><td>🥡 ( − ) هالك وكسر</td><td className="pnl-num red-text">-{money(pnl.lost)}</td></tr>}
             <tr className={`pnl-total ${pnl.net >= 0 ? 'green' : 'red'}`}>
               <td>{pnl.net >= 0 ? '✅' : '⚠️'} صافي الربح {pnl.net < 0 ? '(خسارة)' : ''} <span className="muted">(هامش {num(pnl.margin, ar)}%)</span></td>
               <td className="pnl-num">{money(pnl.net)}</td>

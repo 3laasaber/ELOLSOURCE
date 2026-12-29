@@ -27,6 +27,7 @@ import { buildFreq } from '@/lib/search';
 import { planSaleRows, assertSaleStock, saleLineTotal, saleTotals } from '@/lib/saleStock';
 import { paymentAmounts, isNamedCustomer } from '@/lib/salePayment';
 import { resolveSaleMode, saleUnitPrice, offerNote } from '@/lib/salePricing';
+import { listKits, kitLines } from '@/lib/kits';
 import ProductPicker from '@/components/ProductPicker';
 import BarcodeScanner from '@/components/BarcodeScanner';
 
@@ -182,6 +183,24 @@ export default function PosPage() {
       }
     } catch {}
     if (!restored) setNumber(nextInvoiceNumber());
+    // جايين من الأطقم؟ أصناف الطقم بتتضاف على الفاتورة المفتوحة من غير ما تمسحها
+    const kitId = new URLSearchParams(window.location.search).get('kit');
+    if (kitId) {
+      window.history.replaceState(null, '', '/pos'); // عشان تحديث الصفحة مايضيفش الطقم تاني
+      const kit = listKits().find((k) => k.id === kitId);
+      let d = null;
+      try { d = restored ? JSON.parse(localStorage.getItem(DRAFT_KEY) || 'null') : null; } catch {}
+      if (!kit) showToast('⚠️ الطقم ده مش موجود');
+      else if (d?.editingId) showToast('⚠️ فيه فاتورة قديمة مفتوحة للتعديل — خلّصها الأول وبعدين ضيف الطقم');
+      else {
+        const device = getRole() !== 'admin' && localStorage.getItem('saqqa_cash_only_device') === '1';
+        const mode = resolveSaleMode(d ? (d.saleMode || 'retail') : 'auto', listCustomers().find((c) => c.name === d?.customerName), device);
+        const k = kitLines(kit, listProducts(), mode);
+        setRows((prev) => [...prev.filter((r) => r.code || r.name), ...k.rows, emptyRow()]);
+        if (k.discount > 0) { setExtraDisc((v) => Math.round(((Number(v) || 0) + k.discount) * 100) / 100); setShowHaggle(true); }
+        showToast(k.missing.length ? `⚠️ أصناف اتمسحت من البرنامج فمانزلتش: ${k.missing.join('، ')}` : `🧺 نزل ${kit.name}`);
+      }
+    }
   }, []);
 
   // حفظ تلقائي مستمر لكل حاجة بتتكتب — أي صنف بيتجمع بيتحفظ فوراً

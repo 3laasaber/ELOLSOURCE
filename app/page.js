@@ -10,6 +10,7 @@ import {
 import { num } from '@/lib/format';
 import { NAV, NAV_GROUPS, canSee } from '@/lib/nav';
 import { dueSummary } from '@/lib/cheques';
+import { dueTasks } from '@/lib/tasks';
 
 export default function Home() {
   const [data, setData] = useState(null);
@@ -68,11 +69,11 @@ export default function Home() {
     const oldDebt = Date.now() - 30 * 86400000;
     const lateCustomers = new Set(invoices.filter((i) => i.type !== 'مرتجع' && (i.totals?.remaining || 0) > 0 && new Date(i.date).getTime() < oldDebt).map((i) => i.customer?.name)).size;
     const noPrice = products.filter((p) => !(Number(p.price) > 0)).length;
-    setData({ due, lateCustomers, noPrice, role, drawer, reviews: openReviewCount(), s, invoices, todayInv, todaySales, todayCash, collectedToday, debt, repMoney, lowStock, topItems, todayProfit, todayExpenses, newDebtToday, customers: listCustomers().length });
+    setData({ tasks: dueTasks(), due, lateCustomers, noPrice, role, drawer, reviews: openReviewCount(), s, invoices, todayInv, todaySales, todayCash, collectedToday, debt, repMoney, lowStock, topItems, todayProfit, todayExpenses, newDebtToday, customers: listCustomers().length });
   }, []);
 
   if (!data) return null;
-  const { due, lateCustomers, noPrice, role, drawer, reviews, s, invoices, todayInv, todaySales, todayCash, collectedToday, debt, repMoney, lowStock, topItems, todayProfit, todayExpenses, newDebtToday } = data;
+  const { tasks, due, lateCustomers, noPrice, role, drawer, reviews, s, invoices, todayInv, todaySales, todayCash, collectedToday, debt, repMoney, lowStock, topItems, todayProfit, todayExpenses, newDebtToday } = data;
   const ar = s.arabicDigits;
   const money = (v) => `${num(v, ar)} ${s.currency}`;
 
@@ -99,8 +100,9 @@ export default function Home() {
   const showMoney = role === 'admin' || role === 'accountant';
   const items = NAV.filter((n) => canSee(n, role, s.perms));
   const badgeOf = (href) =>
-    href === '/lowstock' ? lowStock.length : href === '/review' ? reviews : href === '/cheques' ? due.soon : href === '/complete' ? noPrice : 0;
+    href === '/lowstock' ? lowStock.length : href === '/review' ? reviews : href === '/cheques' ? due.soon : href === '/complete' ? noPrice : href === '/tasks' ? tasks : 0;
   const todo = [
+    tasks > 0 && ['/tasks', `📌 ${num(tasks, ar)} ميعاد مستني`],
     due.late > 0 && ['/cheques', `⏰ ${num(due.late, ar)} شيك/قسط عدّى ميعاده`],
     due.inSoon > 0 && ['/cheques', `⬇️ جاي خلال أسبوع ${money(due.inSoon)}`],
     due.outSoon > 0 && ['/cheques', `⬆️ لازم تدفع خلال أسبوع ${money(due.outSoon)}`],

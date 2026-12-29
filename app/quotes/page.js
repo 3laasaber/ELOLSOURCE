@@ -13,6 +13,7 @@ import { dangerBox } from '@/lib/ui';
 import ProductPicker from '@/components/ProductPicker';
 import { buildFreq } from '@/lib/search';
 import { useDraft, clearDraft } from '@/lib/useDraft';
+import { saleUnitPrice } from '@/lib/salePricing';
 
 const emptyRow = () => ({ code: '', name: '', qty: 1, price: '' });
 const DRAFT_KEY = 'saqqa_quote_draft';
@@ -53,10 +54,16 @@ export default function QuotesPage() {
   });
 
   // السعر حسب نوع العميل: تاجر جملة = سعر البيع · غير كده = سعر النقدي (وإلا سعر البيع)
-  function priceFor(p) {
+  // وبالعروض وأسعار الكميات زي فاتورة البيع
+  function priceFor(p, qty = 1) {
     const c = customers.find((x) => x.name === custName);
-    if (c?.priceType === 'تاجر جملة') return Number(p.price) || 0;
-    return Number(p.priceRetail) > 0 ? Number(p.priceRetail) : (Number(p.price) || 0);
+    return saleUnitPrice(p, c?.priceType === 'تاجر جملة' ? 'wholesale' : 'retail', '', qty);
+  }
+  // الكمية اتغيرت: السعر بيتحدّث لو لسه هو المحسوب، والمكتوب بالإيد بيفضل
+  function onQty(i, qty) {
+    const r = rows[i];
+    const p = r.code ? products.find((x) => String(x.code) === String(r.code)) : null;
+    updateRow(i, p?.tiers?.length && Number(r.price) === priceFor(p, r.qty) ? { qty, price: priceFor(p, qty) } : { qty });
   }
 
   const subtotal = useMemo(() => rows.reduce((s, r) => s + (Number(r.qty) || 0) * (Number(r.price) || 0), 0), [rows]);
@@ -76,7 +83,7 @@ export default function QuotesPage() {
   }
   function lookupCode(i, code) {
     const p = findProduct(code);
-    if (p) updateRow(i, { code: p.code, name: p.name, price: priceFor(p) });
+    if (p) updateRow(i, { code: p.code, name: p.name, price: priceFor(p, rows[i]?.qty) });
   }
 
   function collectItems() {
@@ -144,8 +151,8 @@ export default function QuotesPage() {
                   onBlur={(e) => e.target.value && !r.name && lookupCode(i, e.target.value)} /></td>
                 <td><ProductPicker value={r.name} products={products} arabicDigits={ar} sortMode={settings.suggestSort} freq={freq}
                   onType={(v) => updateRow(i, { name: v })}
-                  onSelect={(p) => updateRow(i, { code: p.code, name: p.name, price: priceFor(p) })} /></td>
-                <td><input className="num" type="number" min="0" step="any" value={r.qty} onChange={(e) => updateRow(i, { qty: e.target.value })} /></td>
+                  onSelect={(p) => updateRow(i, { code: p.code, name: p.name, price: priceFor(p, r.qty) })} /></td>
+                <td><input className="num" type="number" min="0" step="any" value={r.qty} onChange={(e) => onQty(i, e.target.value)} /></td>
                 <td><input className="num" type="number" min="0" step="any" value={r.price} onChange={(e) => updateRow(i, { price: e.target.value })} /></td>
                 <td className="total-cell">{num((Number(r.qty) || 0) * (Number(r.price) || 0), ar)}</td>
                 <td style={{ textAlign: 'center' }}><button className="btn-sm btn-red" tabIndex={-1}

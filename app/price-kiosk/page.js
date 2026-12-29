@@ -2,6 +2,7 @@
 import {useEffect,useRef,useState} from 'react';
 import {useRouter} from 'next/navigation';
 import {listPublicProducts,syncPublicProducts,fetchSettingsCloud,cloudConfigFromHash} from '@/lib/db';
+import { saleUnitPrice } from '@/lib/salePricing';
 import styles from './kiosk.module.css';
 export default function PriceKiosk(){
   const [code,setCode]=useState(''),[result,setResult]=useState(null),[status,setStatus]=useState('جاري تحميل الأسعار'),[currency,setCurrency]=useState('ج.م'),[full,setFull]=useState(false),[logo,setLogo]=useState('/logo.jpg'),[company,setCompany]=useState('السقا للأدوات المنزلية');
@@ -20,7 +21,7 @@ export default function PriceKiosk(){
   useEffect(()=>{
     let active=true;
     cloudConfigFromHash();
-    const clean=rows=>rows.map(p=>({code:String(p.code??''),barcode:String(p.barcode??''),price:Number(p.priceRetail)>0?Number(p.priceRetail):Number(p.price)}));
+    const clean=rows=>rows.map(p=>({code:String(p.code??''),barcode:String(p.barcode??''),p}));
     products.current=clean(listPublicProducts());
     async function refresh(){
       if(busy.current)return;busy.current=true;
@@ -40,7 +41,9 @@ export default function PriceKiosk(){
     const byBarcode=products.current.filter(p=>p.barcode===key);
     const matches=byBarcode.length?byBarcode:products.current.filter(p=>p.code===key);
     const match=matches.length===1?matches[0]:null;
-    setResult(match&&Number.isFinite(match.price)&&match.price>0?{price:match.price}:{error:matches.length>1?'باركود مكرر — راجع الموظف':'السعر غير متاح — راجع الموظف'});
+    // السعر بيتحسب وقت المسح عشان العرض يبدأ ويخلص في ميعاده من غير تحديث
+    const p=match?.p,price=p?saleUnitPrice(p,'retail'):0,was=p?(Number(p.priceRetail)>0?Number(p.priceRetail):Number(p.price)):0;
+    setResult(price>0?{price,was:was>price?was:0}:{error:matches.length>1?'باركود مكرر — راجع الموظف':'السعر غير متاح — راجع الموظف'});
     setCode('');focus();clearTimeout(timer.current);timer.current=setTimeout(()=>setResult(null),12000);
   }
   async function fullscreen(){try{if(!document.fullscreenElement){await document.documentElement.requestFullscreen();setFull(true);}else{await document.exitFullscreen();setFull(false);}}catch{}focus();}
@@ -96,6 +99,7 @@ export default function PriceKiosk(){
           <div className={styles.priceTitle}>السعر</div>
           <div className={styles.priceBody}>
             {result?.error?<p className={styles.error}>{result.error}</p>:<div className={styles.amount}><span dir="ltr">{displayedPrice}</span>{result?.price!=null&&<span className={styles.currency}>{currency==='ج.م'?'جنيه':currency}</span>}</div>}
+            {result?.was>0&&<p className={styles.hint}>🎁 عرض، بدل <s>{new Intl.NumberFormat('ar-EG',{minimumFractionDigits:2,maximumFractionDigits:2}).format(result.was)}</s></p>}
             {!result&&<p className={styles.hint}>هيظهر السعر هنا بعد مسح الباركود</p>}
           </div>
         </div>
