@@ -26,7 +26,7 @@ import { confirmBox, promptBox } from '@/lib/ui';
 import { buildFreq } from '@/lib/search';
 import { planSaleRows, assertSaleStock, saleLineTotal, saleTotals } from '@/lib/saleStock';
 import { paymentAmounts, isNamedCustomer } from '@/lib/salePayment';
-import { resolveSaleMode, saleUnitPrice } from '@/lib/salePricing';
+import { resolveSaleMode, saleUnitPrice, offerNote } from '@/lib/salePricing';
 import ProductPicker from '@/components/ProductPicker';
 import BarcodeScanner from '@/components/BarcodeScanner';
 
@@ -341,8 +341,15 @@ export default function PosPage() {
 
   // اختيار الجملة/القطاعي مستقل تمامًا عن النقدي/الآجل.
   const activeSaleMode = resolveSaleMode(saleMode, customers.find(c=>c.name===customerName), cashOnly);
-  function priceFor(p, name = customerName) {
-    return saleUnitPrice(p, resolveSaleMode(saleMode, customers.find(c=>c.name===name), cashOnly));
+  function priceFor(p, name = customerName, qty = 1) {
+    return saleUnitPrice(p, resolveSaleMode(saleMode, customers.find(c=>c.name===name), cashOnly), '', qty);
+  }
+  // الكمية اتغيرت: لو الصنف ليه سعر كميات والسعر لسه هو المحسوب تلقائي نحدّثه.
+  // السعر اللي الكاشير كتبه بإيده (أو جاي من عرض سعر/طلب) بيفضل زي ما هو.
+  function withQty(r, qty) {
+    const p = r.unit !== 'pack' && r.code ? products.find((x) => String(x.code) === String(r.code)) : null;
+    if (!p?.tiers?.length || Number(r.price) !== priceFor(p, customerName, r.qty)) return { ...r, qty };
+    return { ...r, qty, price: priceFor(p, customerName, qty) };
   }
   function toggleSaleMode() {
     if (saved || savingRef.current) return;
@@ -350,7 +357,7 @@ export default function PosPage() {
     setSaleMode(next);
     setRows(prev=>prev.map(r=>{
       const p=products.find(x=>String(x.code)===String(r.code));
-      return p && r.unit!=='pack' ? {...r,price:saleUnitPrice(p,next)} : r;
+      return p && r.unit!=='pack' ? {...r,price:saleUnitPrice(p,next,'',r.qty)} : r;
     }));
     showToast(next==='retail'?'تم تفعيل أسعار القطاعي':'تم تفعيل أسعار الجملة');
   }
@@ -359,7 +366,7 @@ export default function PosPage() {
   function minPriceOf(r) {
     if (r.unit === 'pack') return 0; // العبوة سعرها الخاص
     const p = products.find((x) => String(x.code) === String(r.code));
-    return p ? Number(priceFor(p)) || 0 : 0;
+    return p ? Number(priceFor(p, customerName, r.qty)) || 0 : 0;
   }
   // الصف بيبيع تحت الحد الأدنى؟
   function belowMin(r) {
@@ -398,7 +405,7 @@ export default function PosPage() {
   function lookupCode(i, code) {
     const p = findProduct(code);
     if (p) {
-      updateRow(i, { code: p.code, name: p.name, price: priceFor(p), unit: '' });
+      updateRow(i, { code: p.code, name: p.name, price: priceFor(p, customerName, rows[i]?.qty), unit: '' });
       focusCell(i, 'qty');
     }
   }
@@ -413,7 +420,7 @@ export default function PosPage() {
       let next;
       const i = prev.findIndex((r) => String(r.code) === String(p.code) && r.unit !== 'pack');
       if (i >= 0) {
-        next = prev.map((r, idx) => (idx === i ? { ...r, qty: (Number(r.qty) || 0) + 1 } : r));
+        next = prev.map((r, idx) => (idx === i ? withQty(r, (Number(r.qty) || 0) + 1) : r));
       } else {
         next = [...prev];
         const row = { code: p.code, name: p.name, qty: 1, price: priceFor(p), disc: 0, notes: '', unit: '' };
@@ -433,7 +440,7 @@ export default function PosPage() {
   function toggleUnit(i, r) {
     const p = products.find((x) => String(x.code) === String(r.code));
     if (!p || !(Number(p.packQty) > 0) || !(Number(p.packPrice) > 0)) return;
-    if (r.unit === 'pack') updateRow(i, { unit: '', price: priceFor(p) });
+    if (r.unit === 'pack') updateRow(i, { unit: '', price: priceFor(p, customerName, r.qty) });
     else updateRow(i, { unit: 'pack', price: p.packPrice });
   }
 
@@ -465,7 +472,7 @@ export default function PosPage() {
         prev.map((r) => {
           if (r.unit === 'pack') return r;
           const p = products.find((x) => String(x.code) === String(r.code));
-          return p ? { ...r, price: priceFor(p, name) } : r;
+          return p ? { ...r, price: priceFor(p, name, r.qty) } : r;
         })
       );
     }
@@ -973,7 +980,7 @@ export default function PosPage() {
                             onType={(v) => updateRow(i, { name: v, code: "", price: "", unit: "", disc: 0 })}
                             onSelect={(p, typedQty) => {
                               // كتب "12 كاس مدهب"؟ الكمية اتحطت لوحدها فبننط للسعر على طول
-                              updateRow(i, { code: p.code, name: p.name, price: priceFor(p), unit: '', ...(typedQty ? { qty: typedQty } : {}) });
+                              updateRow(i, { code: p.code, name: p.name, price: priceFor(p, customerName, typedQty || r.qty), unit: '', ...(typedQty ? { qty: typedQty } : {}) });
                               focusCell(i, typedQty ? 'price' : 'qty');
                             }}
                             onNavKey={(e) => onKey(e, i, 'name')}
@@ -994,6 +1001,10 @@ export default function PosPage() {
                           );
                         })()}
                       </div>
+                      {r.code && r.unit !== 'pack' && (() => {
+                        const note = offerNote(products.find((x) => String(x.code) === String(r.code)), (v) => num(v, ar));
+                        return note ? <div className="green-text" style={{ fontSize: 11, fontWeight: 700 }}>🎁 {note}</div> : null;
+                      })()}
                     </td>
                     <td>
                       {(() => {
@@ -1005,7 +1016,7 @@ export default function PosPage() {
                             data-r={i} data-c="qty"
                             value={r.qty}
                             title={sh ? `⚠️ المخزون ${num(sh.have, ar)} بس — إنت طالب ${num(sh.need, ar)}` : ''}
-                            onChange={(e) => updateRow(i, { qty: e.target.value })}
+                            onChange={(e) => updateRow(i, withQty(r, e.target.value))}
                             onKeyDown={(e) => onKey(e, i, 'qty')}
                           />
                         );

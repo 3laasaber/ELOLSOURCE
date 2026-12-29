@@ -79,6 +79,13 @@ create table if not exists quotes (
   updated_at timestamptz default now()
 );
 
+-- سجلات إضافية (شيكات وأقساط وموظفين ومرتبات) — جدول واحد، ونوع السجل في data->>'kind'
+create table if not exists extras (
+  id text primary key,
+  data jsonb not null,
+  updated_at timestamptz default now()
+);
+
 -- تفعيل RLS (Row Level Security) على كل الجداول — طبقة حماية على السحابة
 -- ملاحظة أمان: النظام بيستخدم مفتاح anon مشترك عشان يشتغل أوف لاين ويتزامن ببساطة،
 --   فالسياسات بتسمح بالقراءة والكتابة بالمفتاح ده (زي أي نظام محل واحد).
@@ -138,13 +145,17 @@ alter table quotes enable row level security;
 drop policy if exists "allow all quotes" on quotes;
 create policy "allow all quotes" on quotes for all using (true) with check (true);
 
+-- الشيكات والمرتبات بيانات حساسة: مقفولة من الأول — من غير سياسة للمفتاح العام.
+-- السماح لجلسة الموظفين بييجي من supabase/extras.sql (بعد security.sql)
+alter table extras enable row level security;
+
 -- المزامنة اللحظية (Realtime): أي تعديل من جهاز بيوصل لباقي الأجهزة فوراً
 -- (الجدول اللي متضاف قبل كده بيتعدّى بدل ما يوقف باقي الكود — عشان الملف يتشغل أكتر من مرة بأمان)
 do $$
 declare t text;
 begin
   foreach t in array array['products','customers','invoices','payments','expenses','suppliers','purchases',
-                           'stocktakes','daycloses','settings','store_orders','quotes'] loop
+                           'stocktakes','daycloses','settings','store_orders','quotes','extras'] loop
     begin
       execute format('alter publication supabase_realtime add table %I', t);
     exception when duplicate_object then null;
@@ -165,7 +176,7 @@ do $$
 declare t text;
 begin
   foreach t in array array['products','customers','invoices','payments','expenses','suppliers','purchases',
-                           'stocktakes','daycloses','audit','settings','store_orders','quotes'] loop
+                           'stocktakes','daycloses','audit','settings','store_orders','quotes','extras'] loop
     execute format('create index if not exists %I on %I (updated_at, id)', t || '_updated_at_idx', t);
     execute format('drop trigger if exists saqqa_touch on %I', t);
     execute format('create trigger saqqa_touch before insert or update on %I for each row execute function saqqa_touch()', t);
@@ -187,7 +198,8 @@ language sql stable set search_path = '' as $$
     'stocktakes',   (select (extract(epoch from max(updated_at)) * 1000000)::bigint::text from public.stocktakes),
     'daycloses',    (select (extract(epoch from max(updated_at)) * 1000000)::bigint::text from public.daycloses),
     'settings',     (select (extract(epoch from max(updated_at)) * 1000000)::bigint::text from public.settings),
-    'store_orders', (select (extract(epoch from max(updated_at)) * 1000000)::bigint::text from public.store_orders)
+    'store_orders', (select (extract(epoch from max(updated_at)) * 1000000)::bigint::text from public.store_orders),
+    'extras',       (select (extract(epoch from max(updated_at)) * 1000000)::bigint::text from public.extras)
   );
 $$;
 grant execute on function public.saqqa_changes() to anon, authenticated;

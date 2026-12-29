@@ -1,7 +1,7 @@
 'use client';
 // المصاريف اليومية: أكل، انتقالات، نثريات... بالأيام والأسماء
 import { useEffect, useMemo, useState } from 'react';
-import { listExpenses, saveExpense, deleteExpense, getSettings, isAdmin, getRole } from '@/lib/db';
+import { listExpenses, saveExpense, deleteExpense, isCashExpense, getSettings, isAdmin, getRole } from '@/lib/db';
 import { num, fmtDate, todayISO } from '@/lib/format';
 import { dangerBox } from '@/lib/ui';
 import ReviewFlag from '@/components/ReviewFlag';
@@ -29,7 +29,8 @@ export default function ExpensesPage() {
 
   function reload() {
     setSettings(getSettings());
-    setExpenses(listExpenses());
+    // المرتبات اللي اتدفعت من بره الدرج مش شغل الكاشير
+    setExpenses(listExpenses().filter((x) => getRole() !== 'cashier' || x.staffKind !== 'salary' || isCashExpense(x)));
   }
   useEffect(() => {
     reload();
@@ -134,7 +135,7 @@ export default function ExpensesPage() {
                 <tbody>
                   {items.map((x) => (
                     <tr key={x.id}>
-                      <td><b>{x.desc}</b>{x.notes ? <span className="muted"> — {x.notes}</span> : ''}</td>
+                      <td><b>{x.desc}</b>{!isCashExpense(x) && <span className="badge blue" style={{ marginRight: 6 }}>من بره الدرج</span>}{x.notes ? <span className="muted"> — {x.notes}</span> : ''}</td>
                       <td>{x.name || '—'}</td>
                       <td className="red-text">{num(x.amount, ar)}</td>
                       <td><span className="badge blue">{x.by || '—'}</span></td>

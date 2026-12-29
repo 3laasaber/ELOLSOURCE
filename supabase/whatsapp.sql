@@ -138,7 +138,7 @@ begin
   select coalesce(sum(saqqa_num(data->>'amount')), 0) into cash_pay from payments
     where saqqa_cairo_day(data->>'date') = d and coalesce(nullif(data->>'method', ''), 'نقدي') = 'نقدي';
   select coalesce(sum(saqqa_num(data->>'amount')), 0) into exps from expenses
-    where saqqa_cairo_day(data->>'date') = d;
+    where saqqa_cairo_day(data->>'date') = d and coalesce(nullif(data->>'method', ''), 'نقدي') = 'نقدي';
   select coalesce(sum(saqqa_num(data#>>'{totals,paid}')) filter (where coalesce(nullif(data->>'kind', ''), 'شراء') = 'شراء'), 0)
        + coalesce(sum(saqqa_num(data->>'amount')) filter (where data->>'kind' = 'دفع' and coalesce(nullif(data->>'method', ''), 'نقدي') = 'نقدي'), 0),
          coalesce(sum(saqqa_num(data->>'cashBack')) filter (where data->>'kind' = 'مرتجع'), 0)

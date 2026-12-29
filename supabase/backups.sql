@@ -20,7 +20,7 @@ declare d jsonb := jsonb_build_object('exported_at', now(), 'app', 'saqqa', 'ver
         t text; rows jsonb; c jsonb := '{}'::jsonb; nid bigint;
 begin
   foreach t in array array['products','customers','invoices','payments','expenses','suppliers','purchases',
-                           'quotes','stocktakes','daycloses','audit'] loop
+                           'quotes','stocktakes','daycloses','audit','extras'] loop
     execute format('select coalesce(jsonb_agg(data || jsonb_build_object(''id'', id)), ''[]''::jsonb) from public.%I', t) into rows;
     d := d || jsonb_build_object(t, rows);
     c := c || jsonb_build_object(t, jsonb_array_length(rows));

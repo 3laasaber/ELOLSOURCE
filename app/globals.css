@@ -1479,6 +1479,13 @@ input, select, textarea { transition: border-color .15s, box-shadow .15s; }
 .hs small { color: var(--muted); font-size: 11px; }
 .hs-wa { background: var(--green); border-color: var(--green); align-items: center; justify-content: center; text-align: center; }
 .hs-wa span, .hs-wa b, .hs-wa small { color: #fff; }
+.todo-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 18px; }
+.todo-row b { color: var(--muted); font-size: 13px; }
+.todo-row a {
+  background: var(--card); border: 1px solid var(--line); border-right: 4px solid var(--accent);
+  border-radius: 8px; padding: 6px 12px; font-size: 13px; font-weight: 700; color: var(--text); text-decoration: none;
+}
+.todo-row a:hover { border-color: var(--accent); }
 
 .tile-group { margin-bottom: 16px; }
 .tile-group h4 {

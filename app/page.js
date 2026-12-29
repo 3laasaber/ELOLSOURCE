@@ -9,6 +9,7 @@ import {
 } from '@/lib/db';
 import { num } from '@/lib/format';
 import { NAV, NAV_GROUPS, canSee } from '@/lib/nav';
+import { dueSummary } from '@/lib/cheques';
 
 export default function Home() {
   const [data, setData] = useState(null);
@@ -62,11 +63,16 @@ export default function Home() {
     const led = treasuryLedger();
     // من غير إقفال يومية الرقم محسوب من صفر — مش فلوس الدرج الحقيقية، فمانعرضوش
     const drawer = led.lastClose ? led.closing : null;
-    setData({ role, drawer, reviews: openReviewCount(), s, invoices, todayInv, todaySales, todayCash, collectedToday, debt, repMoney, lowStock, topItems, todayProfit, todayExpenses, newDebtToday, customers: listCustomers().length });
+    // حاجات محتاجة متابعة — من البيانات اللي اتقرت فوق، من غير أي طلب للسيرفر
+    const due = dueSummary();
+    const oldDebt = Date.now() - 30 * 86400000;
+    const lateCustomers = new Set(invoices.filter((i) => i.type !== 'مرتجع' && (i.totals?.remaining || 0) > 0 && new Date(i.date).getTime() < oldDebt).map((i) => i.customer?.name)).size;
+    const noPrice = products.filter((p) => !(Number(p.price) > 0)).length;
+    setData({ due, lateCustomers, noPrice, role, drawer, reviews: openReviewCount(), s, invoices, todayInv, todaySales, todayCash, collectedToday, debt, repMoney, lowStock, topItems, todayProfit, todayExpenses, newDebtToday, customers: listCustomers().length });
   }, []);
 
   if (!data) return null;
-  const { role, drawer, reviews, s, invoices, todayInv, todaySales, todayCash, collectedToday, debt, repMoney, lowStock, topItems, todayProfit, todayExpenses, newDebtToday } = data;
+  const { due, lateCustomers, noPrice, role, drawer, reviews, s, invoices, todayInv, todaySales, todayCash, collectedToday, debt, repMoney, lowStock, topItems, todayProfit, todayExpenses, newDebtToday } = data;
   const ar = s.arabicDigits;
   const money = (v) => `${num(v, ar)} ${s.currency}`;
 
@@ -93,7 +99,14 @@ export default function Home() {
   const showMoney = role === 'admin' || role === 'accountant';
   const items = NAV.filter((n) => canSee(n, role, s.perms));
   const badgeOf = (href) =>
-    href === '/lowstock' ? lowStock.length : href === '/review' ? reviews : 0;
+    href === '/lowstock' ? lowStock.length : href === '/review' ? reviews : href === '/cheques' ? due.soon : href === '/complete' ? noPrice : 0;
+  const todo = [
+    due.late > 0 && ['/cheques', `⏰ ${num(due.late, ar)} شيك/قسط عدّى ميعاده`],
+    due.inSoon > 0 && ['/cheques', `⬇️ جاي خلال أسبوع ${money(due.inSoon)}`],
+    due.outSoon > 0 && ['/cheques', `⬆️ لازم تدفع خلال أسبوع ${money(due.outSoon)}`],
+    lateCustomers > 0 && ['/debts', `📕 ${num(lateCustomers, ar)} عميل عليه آجل من أكتر من شهر`],
+    noPrice > 0 && role === 'admin' && ['/complete', `🏷️ ${num(noPrice, ar)} صنف من غير سعر`],
+  ].filter(Boolean);
 
   return (
     <div className="home">
@@ -111,6 +124,13 @@ export default function Home() {
              href={`https://wa.me/?text=${encodeURIComponent(dailySummaryText())}`}>
             <span>📤</span><b>ملخص اليوم</b><small>واتساب</small>
           </a>
+        </div>
+      )}
+
+      {showMoney && todo.length > 0 && (
+        <div className="todo-row">
+          <b>محتاج متابعة</b>
+          {todo.map(([href, text]) => <Link key={text} href={href}>{text}</Link>)}
         </div>
       )}
 

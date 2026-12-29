@@ -102,6 +102,7 @@ export default function DebtsPage() {
                   <td style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
                     <Link className="btn btn-sm" href={`/statement?name=${encodeURIComponent(r.name)}`}>📄 كشف</Link>
                     <Link className="btn btn-sm btn-accent" href={`/payments?name=${encodeURIComponent(r.name)}`}>💵 تحصيل</Link>
+                    <Link className="btn btn-sm" href={`/cheques?name=${encodeURIComponent(r.name)}`}>🗓️ قسّط</Link>
                     {r.phone && (
                       <a className="btn btn-sm btn-green" target="_blank" rel="noreferrer" href={waMeLink(r.phone, reminderMsg(r))}>
                         💬 تذكير
