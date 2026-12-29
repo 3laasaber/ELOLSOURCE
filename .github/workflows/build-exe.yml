@@ -5,7 +5,7 @@ on:
   workflow_dispatch:
   push:
     tags: ['v*']
-    branches: [main]
+    branches: [main, 'claude/**']
     paths:
       - 'desktop/**'
       - '.github/workflows/build-exe.yml'
@@ -14,7 +14,26 @@ permissions:
   contents: write
 
 jobs:
+  # طابعة وهمية على ويندوز حقيقي: اللي بيوصلها لازم يبقى زي اللي اتبعت بالحرف
+  test-print:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Raw label printing
+        shell: pwsh
+        run: |
+          Start-Service Spooler
+          $out = "C:\saqqa-out.prn"
+          Add-PrinterDriver -Name "Generic / Text Only"
+          Add-PrinterPort -Name $out
+          Add-Printer -Name "Saqqa Test طابعة" -DriverName "Generic / Text Only" -PortName $out
+          node desktop/rawprint.test.js "Saqqa Test طابعة" $out
+          if ($LASTEXITCODE) { exit 1 }
+
   build:
+    needs: test-print
+    if: github.ref == 'refs/heads/main' || github.ref_type == 'tag' || github.event_name == 'workflow_dispatch'
     runs-on: windows-latest
     defaults:
       run:

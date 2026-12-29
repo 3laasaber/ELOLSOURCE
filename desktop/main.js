@@ -3,6 +3,7 @@
 const { app, BrowserWindow, ipcMain, Menu } = require('electron');
 const path = require('path');
 const fs = require('fs');
+const { printRaw } = require('./rawprint');
 
 // مهم جداً: البرامج التلاتة (كاشير/محاسب/أدمن) بيشاركوا نفس مخزن البيانات
 // على نفس الجهاز — عشان الأدمن يشوف فواتير الكاشير فوراً بدون سحابة
@@ -86,6 +87,16 @@ ipcMain.handle('print', (event, deviceName) => {
       (ok) => resolve(ok)
     );
   });
+});
+
+// طباعة مباشرة بلغة الطابعة (الاستيكر): من صفحات البرنامج بس، ولطابعة موجودة فعلًا
+ipcMain.handle('print-raw', async (event, printer, data) => {
+  const from = new URL(event.senderFrame.url).origin;
+  if (from !== new URL(getConfig().url || 'https://alsaka.vercel.app').origin) return { ok: false, error: 'غير مسموح' };
+  if (!(data instanceof Uint8Array) || !data.length || data.length > 64 * 1024 * 1024) return { ok: false, error: 'بيانات الطباعة مش صحيحة' };
+  const names = (await win.webContents.getPrintersAsync()).map((p) => p.name);
+  if (!names.includes(printer)) return { ok: false, error: 'الطابعة مش موجودة على الجهاز' };
+  return printRaw(printer, Buffer.from(data));
 });
 
 app.whenReady().then(() => {
