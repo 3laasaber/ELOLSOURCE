@@ -15,7 +15,7 @@ import {
   isAdmin,
 } from '@/lib/db';
 import { num, todayISO, fmtDate, fmtTime } from '@/lib/format';
-import { waMeLink, gatewaySend, gatewayStatus } from '@/lib/wa';
+import { waMeLink, gatewaySend, trackMessage, messageStatusText } from '@/lib/wa';
 import { dangerBox } from '@/lib/ui';
 import { useDraft, clearDraft } from '@/lib/useDraft';
 
@@ -108,13 +108,16 @@ export default function PaymentsPage() {
 
     const wa = settings.wa || {};
     if (wa.autoSend && wa.gatewayUrl && p.phone) {
-      try {
-        const st = await gatewayStatus(wa);
-        if (st.available && st.connected) {
-          await gatewaySend(wa, p.phone, waMsg(p, p.debtAfter));
-          showToast('💬 تمت إضافة رسالة السند لطابور الواتساب');
-        }
-      } catch { /* زر wa.me موجود */ }
+      gatewaySend(wa, p.phone, waMsg(p, p.debtAfter), { key: `pay:${p.id}` })
+        .then((m) => {
+          showToast(`💬 رسالة السند: ${messageStatusText(m)}`);
+          return trackMessage(wa, m.id, (u) => {
+            if (u.status === 'delivered' || u.status === 'read' || u.status === 'failed') {
+              showToast(`💬 رسالة سند ${p.number}: ${messageStatusText(u)}`);
+            }
+          });
+        })
+        .catch((e) => showToast(`⚠️ الواتساب: ${e.message} — استخدم زر wa.me`));
     }
     if (andPrint) router.push(`/payments/print/${p.id}?auto=1`);
   }

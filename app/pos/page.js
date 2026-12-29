@@ -20,7 +20,7 @@ import {
 } from '@/lib/db';
 import { verifyAdminPassword } from '@/lib/auth';
 import { num, todayISO, fmtDate, normalizePhone } from '@/lib/format';
-import { buildMessage, invoiceLink, waMeLink, gatewaySend, gatewayStatus, notifyAdmin } from '@/lib/wa';
+import { buildMessage, invoiceLink, waMeLink, gatewaySend, trackMessage, messageStatusText, notifyAdmin } from '@/lib/wa';
 import { confirmBox, promptBox } from '@/lib/ui';
 import { buildFreq } from '@/lib/search';
 import ProductPicker from '@/components/ProductPicker';
@@ -621,15 +621,17 @@ export default function PosPage() {
 
     const wa = settings?.wa || {};
     if (wa.autoSend && wa.gatewayUrl && customerPhone) {
-      try {
-        const st = await gatewayStatus(wa);
-        if (st.available && st.connected) {
-          await gatewaySend(wa, customerPhone, thanksMessage(inv));
-          showToast('💬 تمت إضافة رسالة الشكر لطابور الواتساب');
-        }
-      } catch {
-        showToast('⚠️ تعذر الإرسال عبر بوابة الواتساب — استخدم زر wa.me');
-      }
+      // البوابة بتستلم الرسالة في طابورها حتى لو لسه بتعيد الاتصال — والمفتاح بيمنع تكرارها
+      gatewaySend(wa, customerPhone, thanksMessage(inv), { key: `inv:${inv.id}` })
+        .then((m) => {
+          showToast(`💬 رسالة الشكر: ${messageStatusText(m)}`);
+          return trackMessage(wa, m.id, (u) => {
+            if (u.status === 'delivered' || u.status === 'read' || u.status === 'failed') {
+              showToast(`💬 رسالة فاتورة ${inv.number}: ${messageStatusText(u)}`);
+            }
+          });
+        })
+        .catch((e) => showToast(`⚠️ الواتساب: ${e.message} — استخدم زر wa.me`));
     }
 
     if (andPrint) router.push(`/print/${inv.id}?auto=1`);

@@ -1,7 +1,14 @@
 'use client';
 import { useEffect, useState } from 'react';
-import { getSettings, saveSettings } from '@/lib/db';
-import { gatewayStatus, gatewayQr, gatewaySend, gatewayLogout } from '@/lib/wa';
+import { getSettings, saveSettings, getSupabase } from '@/lib/db';
+import { gatewayStatus, gatewayQr, gatewaySend, gatewayLogout, trackMessage, messageStatusText, waReasonText } from '@/lib/wa';
+import { normalizePhone } from '@/lib/format';
+
+const STATE_TEXT = {
+  starting: 'البوابة بتبدأ', connecting: 'بيتصل بواتساب', qr: 'مستني مسح الـ QR', open: 'متصل',
+  reconnecting: 'بيعيد الاتصال', replaced: 'الجلسة اتفتحت من مكان تاني', logged_out: 'اتعمل تسجيل خروج من الموبايل — امسح QR جديد',
+};
+const ago = (t) => (t ? new Date(t).toLocaleString('ar-EG') : '');
 
 export default function WhatsappPage() {
   const [settings, setSettings] = useState(null);
@@ -9,6 +16,7 @@ export default function WhatsappPage() {
   const [qr, setQr] = useState('');
   const [testPhone, setTestPhone] = useState('');
   const [msg, setMsg] = useState('');
+  const [preview, setPreview] = useState('');
 
   useEffect(() => {
     setSettings(getSettings());
@@ -43,12 +51,30 @@ export default function WhatsappPage() {
     setSettings(next);
   }
 
+  // رسالة التجربة بنتابعها لحد ما توصل فعلاً (مش بس تدخل الطابور)
   async function sendTest() {
+    const p = normalizePhone(testPhone);
+    if (!/^\d{10,15}$/.test(p)) { setMsg('❌ ' + waReasonText('invalid_phone')); return; }
+    setMsg('⏳ بنبعت...');
     try {
-      await gatewaySend(wa, testPhone, `رسالة تجريبية من نظام ${settings.companyName} ✅`);
-      setMsg('✅ اتضافت للطابور — هتتبعت خلال ثواني/دقايق حسب إعدادات الأمان');
+      const m = await gatewaySend(wa, p, `رسالة تجريبية من نظام ${settings.companyName} ✅\n${new Date().toLocaleString('ar-EG')}`, { kind: 'test' });
+      setMsg(messageStatusText(m));
+      const last = await trackMessage(wa, m.id, (u) => setMsg(messageStatusText(u)), { timeoutMs: 240000 });
+      if (last && last.status === 'sent') setMsg(messageStatusText(last) + ' — لو موبايل العميل مقفول التأكيد هيوصل لما يفتح');
     } catch (e) {
-      setMsg('❌ فشل الإرسال: ' + e.message);
+      setMsg('❌ ' + e.message);
+    }
+  }
+
+  async function loadPreview() {
+    try {
+      const sb = getSupabase();
+      if (!sb) throw new Error('السحابة مش متظبطة');
+      const { data, error } = await sb.rpc('saqqa_daily_report_preview');
+      if (error) throw error;
+      setPreview(data || '');
+    } catch (e) {
+      setPreview('❌ تعذر المعاينة: ' + (e.message || e));
     }
   }
 
@@ -58,7 +84,7 @@ export default function WhatsappPage() {
         <div className="card">
           <h3>🔌 بوابة الواتساب (تسجيل دخول بالـ QR)</h3>
           <p className="muted" style={{ marginBottom: 10, fontSize: 13 }}>
-            شغّل خدمة <code>whatsapp-gateway</code> على أي جهاز/سيرفر (الخطوات في README) وحط رابطها هنا،
+            بوابة <code>saqqa-whatsapp-gateway</code> (على Render) — حط رابطها والرمز هنا،
             وامسح الـ QR من واتساب زي واتساب ويب بالظبط.
           </p>
           <label className="field" style={{ marginBottom: 8 }}>
@@ -76,23 +102,51 @@ export default function WhatsappPage() {
           ) : !status ? (
             <span className="badge blue">جاري الفحص...</span>
           ) : !status.available ? (
-            <span className="badge red">❌ البوابة غير متاحة — تأكد إنها شغالة</span>
+            <span className="badge red">❌ {status.error || 'البوابة غير متاحة — تأكد إنها شغالة'}</span>
           ) : status.connected ? (
             <div>
               <span className="badge green">✅ متصل بالواتساب {status.me ? `(${status.me})` : ''}</span>
-              <div style={{ marginTop: 10, display: 'flex', gap: 8 }}>
+              <div style={{ marginTop: 10, display: 'flex', gap: 8, flexWrap: 'wrap' }}>
                 <span className="badge blue">في الطابور: {status.queue ?? 0}</span>
-                <span className="badge blue">اتبعت النهارده: {status.sentToday ?? 0}</span>
+                <span className="badge blue">اتبعت النهارده: {status.sentToday ?? 0} / {status.dailyCap ?? '-'}</span>
+                {status.counts && <span className="badge green">وصلت: {(status.counts.delivered || 0) + (status.counts.read || 0)}</span>}
+                {status.counts?.failed > 0 && <span className="badge red">فشلت: {status.counts.failed}</span>}
                 <button className="btn-sm btn-red" onClick={async () => { await gatewayLogout(wa); setStatus(null); }}>
                   تسجيل خروج
                 </button>
               </div>
             </div>
+          ) : status.paired && status.state !== 'qr' && status.state !== 'logged_out' ? (
+            <span className="badge orange">⏳ {STATE_TEXT[status.state] || status.state} — الرسايل هتستنى في الطابور لحد ما يتصل</span>
           ) : (
             <div style={{ textAlign: 'center' }}>
               <p style={{ marginBottom: 8 }}>📱 امسح الكود من واتساب ← الأجهزة المرتبطة ← ربط جهاز</p>
               {qr ? <img src={qr} alt="QR" width={240} height={240} /> : <span className="badge orange">جاري توليد QR...</span>}
             </div>
+          )}
+
+          {status?.available && (
+            <details style={{ marginTop: 12 }}>
+              <summary className="muted" style={{ cursor: 'pointer', fontSize: 13 }}>🩺 تشخيص البوابة</summary>
+              <div className="muted" style={{ fontSize: 12, marginTop: 6, lineHeight: 1.9 }}>
+                <div>الحالة: {STATE_TEXT[status.state] || status.state || '-'}</div>
+                <div>
+                  حفظ الجلسة: {status.storage?.persistent
+                    ? '✅ في قاعدة البيانات (مشفّرة) — مش هتحتاج QR بعد إعادة التشغيل'
+                    : '⚠️ مؤقت — أي إعادة تشغيل للبوابة هتطلب QR جديد'}
+                  {status.storage?.lastError ? ` — خطأ حفظ: ${status.storage.lastError}` : ''}
+                </div>
+                {status.version && <div>الإصدار: بوابة {status.version.gateway} — Baileys {status.version.baileys}</div>}
+                {status.connectedAt && <div>متصل من: {ago(status.connectedAt)}</div>}
+                {status.lastDisconnect && <div>آخر فصل: كود {status.lastDisconnect.code ?? '-'} — {ago(status.lastDisconnect.at)}</div>}
+                {status.lastError && (
+                  <div style={{ color: 'var(--red, #c0392b)' }}>
+                    آخر خطأ إرسال ({status.lastError.stage}): {waReasonText(status.lastError.reason, status.lastError.code)} — {ago(status.lastError.at)}
+                  </div>
+                )}
+                {status.hours && <div>ساعات إرسال رسايل العملاء: {status.hours} (إشعارات وتقارير الأدمن في أي وقت)</div>}
+              </div>
+            </details>
           )}
         </div>
 
@@ -114,7 +168,7 @@ export default function WhatsappPage() {
           </label>
           <div style={{ display: 'flex', gap: 8 }}>
             <input dir="ltr" placeholder="رقم للتجربة 01xxxxxxxxx" value={testPhone} onChange={(e) => setTestPhone(e.target.value)} />
-            <button className="btn-green" onClick={sendTest} disabled={!status?.connected}>إرسال تجربة</button>
+            <button className="btn-green" onClick={sendTest} disabled={!status?.available || !status?.paired}>إرسال تجربة</button>
           </div>
           {msg && <p style={{ marginTop: 8 }}>{msg}</p>}
         </div>
@@ -136,9 +190,17 @@ export default function WhatsappPage() {
             <input type="number" min="0" max="23" value={settings.dailyReport.hour}
               onChange={(e) => setSettings(saveSettings({ dailyReport: { ...settings.dailyReport, hour: Number(e.target.value) || 21 } }))} />
           </label>
+          <label style={{ display: 'flex', gap: 8, alignItems: 'center', marginBottom: 8, cursor: 'pointer' }}>
+            <input type="checkbox" style={{ width: 'auto' }} checked={!!settings.dailyReport.server}
+              onChange={(e) => setSettings(saveSettings({ dailyReport: { ...settings.dailyReport, server: e.target.checked } }))} />
+            يتبعت من السيرفر (حتى لو البرنامج مقفول)
+          </label>
           <p className="muted" style={{ fontSize: 12 }}>
             مبيعات ومحصل ومصاريف وصافي الدرج وفلوس المندوبين — بيتبعت لرقم الأدمن اللي في كارت الإشعارات.
+            {settings.dailyReport.server ? ' السيرفر بيحسبه من البيانات اللي اترفعت للسحابة.' : ' لازم البرنامج يكون مفتوح وقت التقرير.'}
           </p>
+          <button className="btn-sm" style={{ marginTop: 6 }} onClick={loadPreview}>👁️ معاينة تقرير السيرفر</button>
+          {preview && <pre style={{ whiteSpace: 'pre-wrap', fontSize: 12, marginTop: 6 }}>{preview}</pre>}
         </div>
 
         <div className="card">
@@ -197,7 +259,12 @@ export default function WhatsappPage() {
           <span className="badge">📊 حد يومي ١٥٠</span>
           <span className="badge">🌙 مفيش إرسال بالليل</span>
           <span className="badge">✅ فحص الرقم قبل الإرسال</span>
+          <span className="badge">🔁 منع تكرار نفس الرسالة</span>
         </div>
+        <p className="muted" style={{ fontSize: 12, marginTop: 8 }}>
+          البوابة دي مش الـ API الرسمي لواتساب (WhatsApp Business API) — استخدمها بس لرسايل الفواتير والسندات لعملاء موافقين،
+          ومن غير رسايل دعاية. واتساب ممكن يقيّد أو يحظر الرقم لو اتبعت لأرقام كتير جديدة، وممكن يمنع بدء محادثات جديدة (خطأ 463).
+        </p>
         <details style={{ marginTop: 10 }}>
           <summary className="muted" style={{ cursor: 'pointer', fontSize: 13 }}>نصايح تحميك أكتر</summary>
           <p className="muted" style={{ fontSize: 13, marginTop: 6 }}>
