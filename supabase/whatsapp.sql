@@ -91,21 +91,21 @@ grant execute on function public.wa_kv_all(text), public.wa_kv_put(text, jsonb, 
 
 -- ===================== التقرير اليومي (نفس حسابات buildDailyReportText في lib/wa.js) =====================
 create or replace function public.saqqa_cairo_day(p text) returns date
-language plpgsql immutable as $$
+language plpgsql immutable set search_path = public as $$
 begin
   return (p::timestamptz at time zone 'Africa/Cairo')::date;
 exception when others then return null;
 end $$;
 
 create or replace function public.saqqa_num(p text) returns numeric
-language plpgsql immutable as $$
+language plpgsql immutable set search_path = public as $$
 begin
   return coalesce(p::numeric, 0);
 exception when others then return 0;
 end $$;
 
 create or replace function public.saqqa_fmt_money(n numeric) returns text
-language sql immutable as $$
+language sql immutable set search_path = public as $$
   select case when s like '%.00' then left(s, -3) else regexp_replace(s, '0$', '') end
   from (select to_char(round(coalesce(n, 0), 2), 'FM999999999999990.00') s) x
 $$;
@@ -216,7 +216,8 @@ begin
 
   -- 2) Render المجاني بينام بعد 15 دقيقة من غير طلبات — نصحّيه وقت الشغل (7 الصبح لـ 12 بالليل)
   gw := rtrim(coalesce(s#>>'{wa,gatewayUrl}', ''), '/');
-  if gw like 'https://%' and extract(hour from now_c) >= 7 then
+  -- الرابط من الإعدادات، فبنقبل دومين Render بس عشان محدش يستخدم السيرفر يكلم عناوين تانية
+  if gw ~ '^https://[a-z0-9-]+\.onrender\.com$' and extract(hour from now_c) >= 7 then
     perform net.http_get(gw || '/healthz', timeout_milliseconds := 30000);
     out := out || 'ping; ';
   end if;

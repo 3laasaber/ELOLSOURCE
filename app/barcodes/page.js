@@ -53,7 +53,10 @@ function turn({ w, h }, rot, mirror) {
   return `${move}${mirror ? ` translate(${w}mm, 0) scaleX(-1)` : ''}`.trim() || 'none';
 }
 
-function Sticker({ p, size, rot, mirror, settings, showCo, showPrice }) {
+// سعر النقدي لو مش مكتوب للصنف بنرجع لسعر البيع (زي شاشة باركود العملاء)
+const labelPrice = (p, retail) => (retail && Number(p.priceRetail) > 0 ? p.priceRetail : p.price);
+
+function Sticker({ p, size, rot, mirror, settings, showCo, showPrice, retail }) {
   const code = String(p.barcode || p.code);
   const body = (
     <>
@@ -61,7 +64,7 @@ function Sticker({ p, size, rot, mirror, settings, showCo, showPrice }) {
       <div className="s-name fit-2">{p.name}</div>
       <svg className="bc-svg" data-code={code}></svg>
       <div className="s-code">{code}</div>
-      {showPrice && <div className="s-price fit-1">{num(p.price, settings.arabicDigits)} {settings.currency}</div>}
+      {showPrice && <div className="s-price fit-1">{num(labelPrice(p, retail), settings.arabicDigits)} {settings.currency}</div>}
     </>
   );
   if (!size) return <div className="sticker">{body}</div>;
@@ -88,6 +91,7 @@ export default function BarcodesPage() {
   const [custom, setCustom] = useState({ w: 40, h: 30 });
   const [rot, setRot] = useState(0);
   const [mirror, setMirror] = useState(false);
+  const [retail, setRetail] = useState(false); // السعر على الاستيكر: جملة ولا نقدي
   const [preview, setPreview] = useState(false);
   const [testOne, setTestOne] = useState(false); // استيكر واحد تجربة
   const printing = useRef(false);
@@ -110,6 +114,7 @@ export default function BarcodesPage() {
         if (saved.custom) setCustom(saved.custom);
         if (ROTATIONS.some((r) => r.v === saved.rot)) setRot(saved.rot);
         if (typeof saved.mirror === 'boolean') setMirror(saved.mirror);
+        if (typeof saved.retail === 'boolean') setRetail(saved.retail);
         if (typeof saved.showCo === 'boolean') setShowCo(saved.showCo);
         if (typeof saved.showPrice === 'boolean') setShowPrice(saved.showPrice);
       }
@@ -147,7 +152,7 @@ export default function BarcodesPage() {
       });
       fitTexts();
     })();
-  }, [labels, showPrice, showCo, paper, custom.w, custom.h, rot, preview]);
+  }, [labels, showPrice, showCo, retail, paper, custom.w, custom.h, rot, preview]);
 
   // Esc بيقفل المعاينة
   useEffect(() => {
@@ -227,12 +232,19 @@ export default function BarcodesPage() {
                 ))}
               </tbody>
             </table>
-            <div style={{ display: 'flex', gap: 10, marginTop: 12, alignItems: 'center' }}>
+            <div style={{ display: 'flex', gap: 10, marginTop: 12, alignItems: 'center', flexWrap: 'wrap' }}>
               <button className="btn-accent" onClick={() => setPreview(true)}>👁️ معاينة وطباعة ({allStickers.length} استيكر)</button>
               <label style={{ display: 'flex', gap: 6, alignItems: 'center', cursor: 'pointer' }}>
                 <input type="checkbox" style={{ width: 'auto' }} checked={showPrice} onChange={(e) => { setShowPrice(e.target.checked); remember({ showPrice: e.target.checked }); }} />
                 السعر
               </label>
+              {showPrice && (
+                <select style={{ width: 'auto' }} aria-label="سعر الاستيكر" value={retail ? 'retail' : 'price'}
+                  onChange={(e) => { const r = e.target.value === 'retail'; setRetail(r); remember({ retail: r }); }}>
+                  <option value="price">سعر البيع (جملة)</option>
+                  <option value="retail">سعر النقدي</option>
+                </select>
+              )}
               <label style={{ display: 'flex', gap: 6, alignItems: 'center', cursor: 'pointer' }}>
                 <input type="checkbox" style={{ width: 'auto' }} checked={showCo} onChange={(e) => { setShowCo(e.target.checked); remember({ showCo: e.target.checked }); }} />
                 اسم الشركة
@@ -271,7 +283,7 @@ export default function BarcodesPage() {
             <h3>👁️ معاينة قبل الطباعة</h3>
             <div className="lp-stage">
               <div className="lp-paper" style={{ zoom: size ? Math.min(2.4, 95 / Math.max(size.w, size.h)) : 1.6 }}>
-                <Sticker p={allStickers[0]} size={size} rot={rot} mirror={mirror} settings={settings} showCo={showCo} showPrice={showPrice} />
+                <Sticker p={allStickers[0]} size={size} rot={rot} mirror={mirror} settings={settings} showCo={showCo} showPrice={showPrice} retail={retail} />
               </div>
             </div>
             <p className="muted lp-note">
@@ -311,7 +323,7 @@ export default function BarcodesPage() {
       )}
       <div className={`sticker-sheet${size ? ' roll' : ''}${testOne ? ' test-one' : ''}`}>
         {allStickers.map((p, i) => (
-          <Sticker key={i} p={p} size={size} rot={rot} mirror={mirror} settings={settings} showCo={showCo} showPrice={showPrice} />
+          <Sticker key={i} p={p} size={size} rot={rot} mirror={mirror} settings={settings} showCo={showCo} showPrice={showPrice} retail={retail} />
         ))}
       </div>
     </div>
