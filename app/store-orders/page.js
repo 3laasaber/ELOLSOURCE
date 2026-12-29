@@ -94,7 +94,7 @@ export default function StoreOrdersPage() {
   return (
     <div>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8, marginBottom: 12 }}>
-        <h2 style={{ color: 'var(--brand)', margin: 0 }}>
+        <h2 style={{ color: 'var(--brand-text)', margin: 0 }}>
           📥 طلبات الفواتير {newCount > 0 && <span className="badge red">{num(newCount, ar)} جديد</span>}
         </h2>
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>

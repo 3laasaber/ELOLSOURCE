@@ -52,7 +52,7 @@ export default function LoginPage() {
     <div className="login-bg">
       <div className="pinbox card">
         <img src="/logo.jpg" alt="ALSAKA" className="login-logo" />
-        <h2 style={{ color: 'var(--brand)', marginBottom: 4 }}>السقا للأدوات المنزلية</h2>
+        <h2 style={{ color: 'var(--brand-text)', marginBottom: 4 }}>السقا للأدوات المنزلية</h2>
         {!pending ? (
           <>
             <p className="muted" style={{ marginBottom: 16 }}>أدخل كلمة السر — كاشير أو محاسب أو أدمن</p>

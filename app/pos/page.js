@@ -31,8 +31,11 @@ import { listKits, kitLines } from '@/lib/kits';
 import ProductPicker from '@/components/ProductPicker';
 import BarcodeScanner from '@/components/BarcodeScanner';
 
+let soundOn = true; // من الإعدادات
+
 // صفارة تأكيد المسح
 function beep() {
+  if (!soundOn) return;
   try {
     const ctx = new (window.AudioContext || window.webkitAudioContext)();
     const osc = ctx.createOscillator();
@@ -48,6 +51,7 @@ function beep() {
 
 // صفارة تحذير (نغمة منخفضة متكررة) — لما البيع يقل عن الحد الأدنى
 function warnBeep() {
+  if (!soundOn) return;
   try {
     const ctx = new (window.AudioContext || window.webkitAudioContext)();
     [0, 0.18].forEach((t) => {
@@ -105,10 +109,14 @@ export default function PosPage() {
   // صلاحيات الكاشير — بتتقري بدري عشان الاختصارات والحسابات تستخدمها
   const canPrice = role === 'admin' || settings?.perms?.allowPriceEdit;
   const canDisc = role === 'admin' || settings?.perms?.allowDiscount;
+  const pos = settings?.pos || {}; // إعدادات شاشة البيع
 
 
   useEffect(() => {
-    setSettings(getSettings());
+    const st = getSettings();
+    soundOn = st.pos.sound;
+    setSettings(st);
+    if (!(getRole() !== 'admin' && localStorage.getItem('saqqa_cash_only_device') === '1')) setPayment(st.pos.payment);
     setRole(getRole() || 'cashier');
     setCashOnly(getRole() !== 'admin' && localStorage.getItem('saqqa_cash_only_device')==='1');
     setProducts(listProducts());
@@ -194,7 +202,7 @@ export default function PosPage() {
       else if (d?.editingId) showToast('⚠️ فيه فاتورة قديمة مفتوحة للتعديل — خلّصها الأول وبعدين ضيف الطقم');
       else {
         const device = getRole() !== 'admin' && localStorage.getItem('saqqa_cash_only_device') === '1';
-        const mode = resolveSaleMode(d ? (d.saleMode || 'retail') : 'auto', listCustomers().find((c) => c.name === d?.customerName), device);
+        const mode = resolveSaleMode(d ? (d.saleMode || 'retail') : 'auto', listCustomers().find((c) => c.name === d?.customerName), device, getSettings().pos.tier);
         const k = kitLines(kit, listProducts(), mode);
         setRows((prev) => [...prev.filter((r) => r.code || r.name), ...k.rows, emptyRow()]);
         if (k.discount > 0) { setExtraDisc((v) => Math.round(((Number(v) || 0) + k.discount) * 100) / 100); setShowHaggle(true); }
@@ -359,9 +367,9 @@ export default function PosPage() {
   }
 
   // اختيار الجملة/القطاعي مستقل تمامًا عن النقدي/الآجل.
-  const activeSaleMode = resolveSaleMode(saleMode, customers.find(c=>c.name===customerName), cashOnly);
+  const activeSaleMode = resolveSaleMode(saleMode, customers.find(c=>c.name===customerName), cashOnly, pos.tier);
   function priceFor(p, name = customerName, qty = 1) {
-    return saleUnitPrice(p, resolveSaleMode(saleMode, customers.find(c=>c.name===name), cashOnly), '', qty);
+    return saleUnitPrice(p, resolveSaleMode(saleMode, customers.find(c=>c.name===name), cashOnly, pos.tier), '', qty);
   }
   // الكمية اتغيرت: لو الصنف ليه سعر كميات والسعر لسه هو المحسوب تلقائي نحدّثه.
   // السعر اللي الكاشير كتبه بإيده (أو جاي من عرض سعر/طلب) بيفضل زي ما هو.
@@ -497,12 +505,16 @@ export default function PosPage() {
     }
   }
 
+  function focusCustomer() { document.querySelector('[data-k="customer"]')?.focus(); }
+
   async function save(andPrint) {
     if (savingRef.current || saved) return;
     savingRef.current = true;
-    try { await saveChecked(andPrint); }
+    let done = false;
+    try { done = await saveChecked(andPrint); }
     catch (error) { showToast('⛔ ' + (error.message || 'تعذر حفظ الفاتورة')); }
     finally { savingRef.current = false; }
+    if (done && !andPrint && pos.autoNew) newInvoice();
   }
 
   async function saveChecked(andPrint) {
@@ -534,6 +546,10 @@ export default function PosPage() {
     if (fresh.issues.length) {
       setProducts(latest);
       warnBeep();
+      if (pos.blockShort && role !== 'admin') {
+        showToast('⛔ الرصيد مايكفيش: ' + fresh.issues.map((x) => `${x.name} (المتاح ${num(x.accepted, ar)})`).join('، '));
+        return;
+      }
       const lines = fresh.issues.map(s => `• ${s.name}: مطلوب ${num(s.requested, ar)} — المتاح حسب الرصيد ${num(s.accepted, ar)}`).join('\n');
       allowShortage = await confirmBox({
         title: 'تنبيه: الرصيد المسجل أقل من المطلوب', danger: true, icon: '📦',
@@ -572,6 +588,7 @@ export default function PosPage() {
       showToast(`⛔ المدفوع أقل من الإجمالي بـ ${num(paymentCalc.shortage, ar)} — سدّد المبلغ أو اختر آجل صراحة`);
       return;
     }
+    if (pos.needCustomer && !isNamedCustomer(customerName)) { showToast('⛔ اكتب اسم العميل الأول'); focusCustomer(); return; }
     if (payment === 'آجل' && !isNamedCustomer(customerName)) {
       showToast('⛔ لا يمكن تسجيل آجل على عميل نقدي غير محدد — اختر اسم العميل');
       return;
@@ -682,7 +699,7 @@ export default function PosPage() {
       setProducts(listProducts());
       showToast(`✅ اتحفظ التعديل على الفاتورة رقم ${inv.number}`);
       if (andPrint) router.push(`/print/${inv.id}?auto=1`);
-      return;
+      return true;
     }
 
     const inv = saveInvoice({
@@ -744,6 +761,7 @@ export default function PosPage() {
     }
 
     if (andPrint) router.push(`/print/${inv.id}?auto=1`);
+    return true;
   }
 
   function thanksMessage(inv) {
@@ -767,7 +785,7 @@ export default function PosPage() {
     setCustomerPhone('');
     setExtraDisc(0);
     setPaid('');
-    setPayment('نقدي');
+    setPayment(cashOnly ? 'نقدي' : pos.payment || 'نقدي');
     setSaved(null);
     setRep('');
     setReps(listReps());
@@ -841,7 +859,7 @@ export default function PosPage() {
 
   return (
     <div>
-      <div className="pos-banner">
+      {pos.banner && <div className="pos-banner">
         <button type="button" className={`haggle-toggle retail-toggle ${activeSaleMode==='retail'?'on':''}`}
           aria-label={activeSaleMode==='retail'?'تبديل إلى أسعار الجملة':'تبديل إلى أسعار القطاعي'}
           aria-pressed={activeSaleMode==='retail'} disabled={Boolean(saved)} onClick={toggleSaleMode}>✋</button>
@@ -860,10 +878,10 @@ export default function PosPage() {
         <img src="/logo.jpg" alt="" className="banner-logo" />
         <h2>فـاتـورة بـيـع</h2>
         <img src="/logo.jpg" alt="" className="banner-logo" />
-      </div>
+      </div>}
 
       {/* شريط التنقل بين الفواتير — الفاتورة بتتفتح هنا في الشاشة: تقراها وتضيف عليها وتعدلها */}
-      <div className="inv-nav">
+      {pos.browse && <div className="inv-nav">
         <span>{cashOnly?'جهاز بيع نقدي فقط':'📁 تصفّح الفواتير:'}</span>
         <button title="أول فاتورة" onClick={() => gotoInvoice('first')}>⏮</button>
         <button title="الفاتورة السابقة" onClick={() => gotoInvoice('prev')}>◀ السابقة</button>
@@ -873,7 +891,7 @@ export default function PosPage() {
         <button title="الفاتورة التالية" onClick={() => gotoInvoice('next')}>التالية ▶</button>
         <button title="آخر فاتورة" onClick={() => gotoInvoice('last')}>⏭ آخر فاتورة</button>
         <button className="btn-accent" title="فاتورة جديدة" onClick={newInvoice}>➕ جديدة</button>
-      </div>
+      </div>}
 
       {editingInv && (
         <div className="debt-alert ok" style={{ marginBottom: 10 }}>
@@ -903,7 +921,7 @@ export default function PosPage() {
                 <option>محفظة إلكترونية</option>
               </select>
             </label>
-            <label className="field">
+            {pos.phone && <label className="field">
               <span>هاتف العميل (للواتساب)</span>
               <input
                 value={customerPhone}
@@ -911,9 +929,9 @@ export default function PosPage() {
                 placeholder="01xxxxxxxxx"
                 dir="ltr"
               />
-            </label>
+            </label>}
           </div>
-          <div className="grid" style={{ gridTemplateColumns: '2fr 1fr', marginBottom: 8 }}>
+          <div className="grid" style={{ gridTemplateColumns: pos.rep || rep ? '2fr 1fr' : '1fr', marginBottom: 8 }}>
             <label className="field">
               <span>اسم العميل</span>
               <input
@@ -927,7 +945,7 @@ export default function PosPage() {
                 {customers.map((c) => <option key={c.id} value={c.name} />)}
               </datalist>
             </label>
-            <label className="field">
+            {(pos.rep || rep) && <label className="field">
               <span>🛵 المندوب (لو الفاتورة هتطلع للتوصيل)</span>
               <input
                 list="reps-list"
@@ -938,7 +956,7 @@ export default function PosPage() {
               <datalist id="reps-list">
                 {reps.map((r) => <option key={r} value={r} />)}
               </datalist>
-            </label>
+            </label>}
           </div>
 
           {!cashOnly && prevDebt > 0 && !saved && !editingInv && (
@@ -1087,9 +1105,9 @@ export default function PosPage() {
               📷 مسح بالكاميرا {!isMobile && '(للموبايل)'}
             </button>
             <button className="btn-sm" onClick={() => setShowKeys(true)}>⌨️ الاختصارات (F1)</button>
-            <p className="muted" style={{ fontSize: 12, margin: 0 }}>
+            {pos.hint && <p className="muted" style={{ fontSize: 12, margin: 0 }}>
               💡 اكتب <b>الكمية والاسم مع بعض</b> — مثلاً «١٢ كاس مدهب» والكمية هتتحط لوحدها.
-            </p>
+            </p>}
           </div>
         </div>
 
@@ -1097,13 +1115,13 @@ export default function PosPage() {
           <div className="box pos-totals">
             <div className="row"><span>الإجمالي</span><b>{num(subtotal, ar)} {settings.currency}</b></div>
             {canDisc && <div className="row"><span>خصم الأصناف</span><b className="red-text">{num(lineDiscs, ar)}</b></div>}
-            {canDisc && (showHaggle || (Number(extraDisc) || 0) > 0) && (
+            {canDisc && (showHaggle || pos.haggle || (Number(extraDisc) || 0) > 0) && (
               <>
                 <div className="row haggle-row" style={{ alignItems: 'center' }}>
                   <span>الإجمالي بعد الاتفاق</span>
                   <input
                     data-k="agreed"
-                    type="number" min="0" step="any" autoFocus
+                    type="number" min="0" step="any" autoFocus={showHaggle}
                     style={{ width: 110, textAlign: 'center', fontWeight: 900 }}
                     value={agreedValue}
                     onChange={(e) => setAgreed(e.target.value)}
@@ -1129,7 +1147,7 @@ export default function PosPage() {
             <div className="row big"><span>الصافي</span><span>{num(net, ar)} {settings.currency}</span></div>
 
             {/* حارس الربح — الأدمن بيشوف الأرقام، والكاشير بيشوف التحذير بس */}
-            {showProfit && guard.hasCost && (
+            {showProfit && pos.profit && guard.hasCost && (
               <div className="row" style={{ marginTop: 4 }}>
                 <span>الربح{guard.partial ? ' (تقريبي)' : ''}</span>
                 <b className={guard.profit < 0 ? 'red-text' : thinAlert ? 'orange-text' : 'green-text'}>
@@ -1172,9 +1190,10 @@ export default function PosPage() {
             {!saved && stockPlan.issues.length > 0 && <div className="red-text" role="alert" style={{ fontWeight: 700 }}>⚠️ {stockPlan.issues.length} سطر رصيده غير كافٍ أو يحتاج مراجعة — الكميات المسجلة للأصناف المعروفة محسوبة بالكامل.</div>}
             {!saved ? (
               <>
-                <button className="btn-accent" style={{ justifyContent: 'center', fontSize: 16, padding: '12px' }} onClick={() => save(true)}>
-                  {editingInv ? '💾 حفظ التعديلات وطباعة' : '🖨️ طباعة الفاتورة'}
+                <button className="btn-accent" style={{ justifyContent: 'center', fontSize: 16, padding: '12px' }} onClick={() => save(editingInv ? true : pos.printOnSave)}>
+                  {editingInv ? '💾 حفظ التعديلات وطباعة' : pos.printOnSave ? '🖨️ طباعة الفاتورة' : '💾 حفظ الفاتورة'}
                 </button>
+                {!editingInv && !pos.printOnSave && <button style={{ justifyContent: 'center' }} onClick={() => save(true)}>🖨️ حفظ وطباعة</button>}
                 {editingInv && (
                   <button className="btn-green" style={{ justifyContent: 'center' }} onClick={() => save(false)}>
                     💾 حفظ التعديلات بس
@@ -1221,7 +1240,7 @@ export default function PosPage() {
         <div className="dlg-overlay" onMouseDown={(e) => { if (e.target === e.currentTarget) setShowKeys(false); }}>
           <div className="dlg-box keys-box" style={{ maxWidth: 480, textAlign: 'right' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
-              <h3 style={{ color: 'var(--brand)', margin: 0 }}>⌨️ اختصارات شاشة البيع</h3>
+              <h3 style={{ color: 'var(--brand-text)', margin: 0 }}>⌨️ اختصارات شاشة البيع</h3>
               <button className="btn-sm" onClick={() => setShowKeys(false)}>✕</button>
             </div>
             <table className="keys-tbl">

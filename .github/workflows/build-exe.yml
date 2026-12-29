@@ -30,6 +30,15 @@ jobs:
           Add-Printer -Name "Saqqa Test طابعة" -DriverName "Generic / Text Only" -PortName $out
           node desktop/rawprint.test.js "Saqqa Test طابعة" $out
           if ($LASTEXITCODE) { exit 1 }
+          Remove-Item $out
+          # الإلكترون لوحده في فولدر بره: من غير بوابة الواتساب
+          New-Item -ItemType Directory C:\app | Out-Null
+          Copy-Item desktop\main.js, desktop\preload.js, desktop\rawprint.js, desktop\app.test.js, desktop\config.json, desktop\icon.png C:\app
+          Set-Content C:\app\package.json '{"name":"t","version":"1.0.0","main":"main.js"}'
+          Push-Location C:\app
+          npm install --no-audit --no-fund electron@31
+          node app.test.js "Saqqa Test طابعة" $out
+          if ($LASTEXITCODE) { exit 1 }
 
   build:
     needs: test-print

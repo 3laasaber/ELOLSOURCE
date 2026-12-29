@@ -190,7 +190,7 @@ export default function ReportsPage() {
       {stats.byCashier.length > 1 && (
         <div className="card">
           <h3>🧑‍💼 مبيعات كل كاشير</h3>
-          <BarsChart data={stats.byCashier.map(([name, v]) => ({ label: name, value: v, color: 'var(--brand)' }))} fmt={(n) => num(Math.round(n), ar)} />
+          <BarsChart data={stats.byCashier.map(([name, v]) => ({ label: name, value: v, color: 'var(--brand-text)' }))} fmt={(n) => num(Math.round(n), ar)} />
         </div>
       )}
 

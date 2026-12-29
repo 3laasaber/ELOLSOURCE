@@ -21,7 +21,7 @@ export default function KitsPage() {
   const [toast, setToast] = useState('');
   const reload = () => setData({ settings: getSettings(), products: listProducts(), kits: listKits(), admin: isAdmin(),
     // نفس السعر اللي فاتورة البيع بتبدأ بيه من غير عميل
-    mode: resolveSaleMode('auto', null, !isAdmin() && localStorage.getItem('saqqa_cash_only_device') === '1') });
+    mode: resolveSaleMode('auto', null, !isAdmin() && localStorage.getItem('saqqa_cash_only_device') === '1', getSettings().pos.tier) });
   useEffect(reload, []);
   if (!data) return null;
   const { products, admin, mode } = data;

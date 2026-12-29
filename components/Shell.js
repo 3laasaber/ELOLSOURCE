@@ -4,7 +4,6 @@ import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
 import {
   getSettings,
-  saveSettings,
   seedIfEmpty,
   syncPull,
   cloudEnabled,
@@ -26,7 +25,10 @@ import { checkPassword } from '@/lib/auth';
 import { fmtDate, fmtTime } from '@/lib/format';
 import { maybeSendDailyReport, maybeSendDebtReminders } from '@/lib/wa';
 import GlobalSearch from '@/components/GlobalSearch';
-import { NAV, NAV_GROUPS, HOME, canSee } from '@/lib/nav';
+import { NAV, HOME, canSee, menuFor, orderedGroups, navLabel } from '@/lib/nav';
+import { getLook, saveDeviceLook, applyLook, isDark } from '@/lib/look';
+import { getPrinter, setPrinter } from '@/lib/printer';
+import LookControls from '@/components/LookControls';
 
 // الكل بيبدأ من الرئيسية (مربعات) — فاتورة البيع أول مربع
 // حالة التشغيل بتفضل طول ما التاب مفتوح (مش بتتصفّر مع التنقل بين الصفحات)
@@ -71,7 +73,8 @@ export default function Shell({ children }) {
   const [reviewCount, setReviewCount] = useState(0); // مستندات محتاجة مراجعة
   const [openGroups, setOpenGroups] = useState([]); // أقسام القايمة اللي المستخدم فتحها
   const [menuOpen, setMenuOpen] = useState(false); // درج القايمة على الموبايل
-  const [dark, setDark] = useState(false); // الوضع الليلي
+  const [look, setLook] = useState(null); // شكل البرنامج على الجهاز ده
+  const [lookOpen, setLookOpen] = useState(false);
   const [storeNew, setStoreNew] = useState(0); // عدد طلبات المتجر الجديدة (بادج + صوت)
   const prevStoreNew = useRef(-1);
   const realtimeOk = useRef(false); // الـRealtime شغال؟ لو آه نقلل السحب الاحتياطي
@@ -150,21 +153,29 @@ export default function Shell({ children }) {
     return () => window.removeEventListener('saqqa-review-changed', on);
   }, []);
 
-  // الوضع الليلي — بيتحفظ على الجهاز ويرجع زي ما سبته
+  // شكل البرنامج: بيتطبق جوه البرنامج وصفحة الدخول بس. مع كل تنقل عشان لو الشكل العام اتغير من جهاز تاني
   useEffect(() => {
-    const on = localStorage.getItem('saqqa_theme') === 'dark';
-    setDark(on);
-    document.documentElement.setAttribute('data-theme', on ? 'dark' : 'light');
-  }, []);
-  function toggleTheme() {
-    const on = !dark;
-    setDark(on);
-    localStorage.setItem('saqqa_theme', on ? 'dark' : 'light');
-    document.documentElement.setAttribute('data-theme', on ? 'dark' : 'light');
-  }
+    const on = () => {
+      const l = getLook(getSettings());
+      setLook(l);
+      applyLook(bare && pathname !== '/login' ? null : l);
+    };
+    on();
+    const mq = window.matchMedia('(prefers-color-scheme: dark)');
+    window.addEventListener('saqqa-ui', on);
+    mq.addEventListener('change', on);
+    return () => { window.removeEventListener('saqqa-ui', on); mq.removeEventListener('change', on); };
+  }, [pathname, bare]);
+  useEffect(() => {
+    if (!lookOpen) return;
+    const on = (e) => { if (e.key === 'Escape') setLookOpen(false); };
+    window.addEventListener('keydown', on);
+    return () => window.removeEventListener('keydown', on);
+  }, [lookOpen]);
 
   // صوت تنبيه قصير لطلب متجر جديد
   function orderBeep() {
+    if (!getSettings().pos.sound) return;
     try {
       const AC = window.AudioContext || window.webkitAudioContext;
       if (!AC) return;
@@ -331,7 +342,7 @@ export default function Shell({ children }) {
 
   // قائمة الطابعات (متاحة في نسخة الديسكتوب EXE — في المتصفح بيظهر خيار النافذة الافتراضية)
   useEffect(() => {
-    setPrinterName(getSettings().printerName || '');
+    setPrinterName(getPrinter(getSettings()));
     if (typeof window !== 'undefined' && window.electronAPI?.getPrinters) {
       window.electronAPI.getPrinters().then(setPrinters).catch(() => {});
     }
@@ -346,13 +357,15 @@ export default function Shell({ children }) {
   }
 
   if (bare) return <>{children}</>;
-  if (!ready) return null;
+  if (!ready || !look) return null;
+  const dark = isDark(look);
 
   const current = pathname === '/' ? HOME : NAV.find((n) => n.href === pathname);
   const s = getSettings();
   // جهاز البيع بس: مالوش صفحات تانية يرجعلها
   const cashOnly = role !== 'admin' && localStorage.getItem('saqqa_cash_only_device') === '1';
-  const visibleNav = NAV.filter((n) => canSee(n, role, s.perms));
+  const visibleNav = menuFor(role, s);
+  const favs = s.ui.fav.map((h) => visibleNav.find((n) => n.href === h)).filter(Boolean);
 
   async function unlock(e) {
     e.preventDefault();
@@ -376,7 +389,7 @@ export default function Shell({ children }) {
         <div className="lock-overlay">
           <div className="pinbox card">
             <img src="/logo.jpg" alt="ALSAKA" className="login-logo" />
-            <h2 style={{ color: 'var(--brand)', marginBottom: 4 }}>{s.companyName}</h2>
+            <h2 style={{ color: 'var(--brand-text)', marginBottom: 4 }}>{s.companyName}</h2>
             <p className="muted" style={{ marginBottom: 16 }}>🔒 البرنامج مقفول — أدخل كلمة السر للمتابعة</p>
             <form onSubmit={unlock}>
               <input type="password" autoFocus value={lockPass} onChange={(e) => setLockPass(e.target.value)} placeholder="••••" dir="ltr" />
@@ -407,12 +420,17 @@ export default function Shell({ children }) {
           <Link href="/" className={`nav-home ${pathname === '/' ? 'active' : ''}`} onClick={() => setMenuOpen(false)}>
             <span>🏠 الرئيسية</span>
           </Link>
-          {NAV_GROUPS.map((g) => {
+          {favs.length > 0 && (
+            <div className="nav-favs">
+              {favs.map((n) => <Link key={n.href} href={n.href} className={pathname === n.href ? 'active' : ''} onClick={() => setMenuOpen(false)}><span>⭐ {n.label}</span></Link>)}
+            </div>
+          )}
+          {orderedGroups(s.ui).map((g) => {
             const items = visibleNav.filter((n) => n.group === g);
             if (!items.length) return null;
             // القسم اللي فيه الصفحة الحالية بيفضل مفتوح — والباقي مقفول زي البرامج المكتبية
             const here = items.some((n) => n.href === pathname);
-            const isOpen = here || openGroups.includes(g);
+            const isOpen = look.nav === 'open' || here || openGroups.includes(g);
             const badge = items.reduce((n, it) =>
               n + (it.href === '/review' ? reviewCount : 0) + (it.href === '/lowstock' ? lowCount : 0)
                 + (it.href === '/store-orders' ? storeNew : 0), 0);
@@ -452,13 +470,22 @@ export default function Shell({ children }) {
             : '☁️ بيتصل بالسحابة...'}
         </div>
       </aside>
+      {lookOpen && (
+        <div className="dlg-overlay no-print" onMouseDown={(e) => { if (e.target === e.currentTarget) setLookOpen(false); }}>
+          <div className="dlg-box look-box" role="dialog" aria-label="شكل البرنامج">
+            <h3>🎨 شكل البرنامج على الجهاز ده</h3>
+            <LookControls />
+            <button className="btn-accent" style={{ marginTop: 12 }} onClick={() => setLookOpen(false)}>تمام</button>
+          </div>
+        </div>
+      )}
       <div className="main">
         <header className="topbar no-print">
           <button className="menu-btn" title="القايمة" onClick={() => setMenuOpen(true)}>☰</button>
           {pathname !== '/' && !cashOnly && (
             <button className="back-btn" title="رجوع للصفحة اللي قبلها" onClick={goBack}>↩ رجوع</button>
           )}
-          <div className="title">{current ? current.title : s.companyName}</div>
+          <div className="title">{current ? (navLabel(current, s.ui) !== current.label ? navLabel(current, s.ui) : current.title) : s.companyName}</div>
           <div className="meta">
             <GlobalSearch />
             <select
@@ -467,16 +494,17 @@ export default function Shell({ children }) {
               value={printerName}
               onChange={(e) => {
                 setPrinterName(e.target.value);
-                saveSettings({ printerName: e.target.value });
+                setPrinter(e.target.value);
               }}
             >
               <option value="">🖨️ الطابعة الافتراضية</option>
               {printers.map((p) => <option key={p} value={p}>🖨️ {p}</option>)}
             </select>
             <span>📅 {fmtDate(new Date().toISOString(), s.arabicDigits)}</span>
-            <button className="btn-sm" title={dark ? 'الوضع النهاري' : 'الوضع الليلي'} onClick={toggleTheme}>
+            <button className="btn-sm" title={dark ? 'الوضع النهاري' : 'الوضع الليلي'} onClick={() => saveDeviceLook({ ...look, theme: dark ? 'light' : 'dark' })}>
               {dark ? '☀️' : '🌙'}
             </button>
+            <button className="btn-sm" title="شكل البرنامج على الجهاز ده" aria-label="شكل البرنامج" onClick={() => setLookOpen(true)}>🎨</button>
             <button
               className="btn-sm"
               onClick={() => {

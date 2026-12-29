@@ -17,6 +17,9 @@ import {
 import { dangerBox, promptBox } from '@/lib/ui';
 import { fmtDate } from '@/lib/format';
 import TwoFactorCard from '@/components/TwoFactorCard';
+import LookControls from '@/components/LookControls';
+import MenuControls from '@/components/MenuControls';
+import { PosControls, HomeControls } from '@/components/PosControls';
 import { serverMode, listServerBackups, getServerBackup, takeServerBackup } from '@/lib/auth';
 
 // أسماء الجداول بالعربي — بتظهر للمستخدم قبل الاسترجاع عشان يعرف الملف فيه إيه
@@ -26,7 +29,12 @@ const LABELS = {
   quotes: 'عرض سعر', stocktakes: 'جرد', daycloses: 'إقفال يومية',
 };
 
+const TABS = [['look', '🎨 الشكل'], ['menu', '🗂️ القايمة والصفحات'], ['home', '🏠 الرئيسية'], ['pos', '🧾 شاشة البيع'], ['shop', '🏢 الشركة والنظام'], ['safe', '🔐 الأمان والنسخ']];
+
 export default function SettingsPage() {
+  const [tab, setTab] = useState('look');
+  const waiting = useRef({}); // تعديلات لسه ماتحفظتش
+  const timer = useRef(null);
   const [s, setS] = useState(null);
   const [msg, setMsg] = useState('');
   const [sbUrl, setSbUrl] = useState('');
@@ -39,12 +47,19 @@ export default function SettingsPage() {
 
   useEffect(() => {
     setS(getSettings());
+    const t = window.location.hash.slice(1);
+    if (TABS.some((x) => x[0] === t)) setTab(t);
     setBk(backupInfo());
     const c = getCloudConfig();
     if (c) {
       setSbUrl(c.url);
       setSbKey(c.key);
     }
+  }, []);
+  useEffect(() => {
+    window.addEventListener('pagehide', flush);
+    return () => { window.removeEventListener('pagehide', flush); flush(); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   if (!s) return null;
 
@@ -72,14 +87,22 @@ export default function SettingsPage() {
     setTesting(false);
   }
 
-  // حفظ تلقائي: أي تعديل بيتخزن على طول من غير أزرار
-  function set(patch) {
-    const next = { ...s, ...patch };
-    setS(next);
-    saveSettings(next);
+  // حفظ تلقائي: التعديلات بتتجمع وتتحفظ مرة واحدة بعد ما تبطّل كتابة، مش مع كل حرف
+  function flush() {
+    clearTimeout(timer.current);
+    const patch = waiting.current;
+    if (!Object.keys(patch).length) return;
+    waiting.current = {};
+    saveSettings(patch);
+    window.dispatchEvent(new Event('saqqa-ui'));
     setMsg('✅ اتحفظ');
-    clearTimeout(set._t);
-    set._t = setTimeout(() => setMsg(''), 1500);
+    timer.current = setTimeout(() => setMsg(''), 1500);
+  }
+  function set(patch) {
+    setS((cur) => ({ ...cur, ...patch }));
+    Object.assign(waiting.current, patch);
+    clearTimeout(timer.current);
+    timer.current = setTimeout(flush, 600);
   }
 
   function downloadBackup() {
@@ -163,6 +186,14 @@ export default function SettingsPage() {
 
   return (
     <div>
+      <div className="opt-tabs" role="tablist">
+        {TABS.map(([k, t]) => <button key={k} role="tab" aria-selected={tab === k} className={tab === k ? 'on' : ''} onClick={() => { setTab(k); window.history.replaceState(null, '', `#${k}`); }}>{t}</button>)}
+      </div>
+      {tab === 'look' && <div className="card"><h3>🎨 شكل البرنامج على الجهاز ده</h3><LookControls /></div>}
+      {tab === 'menu' && <MenuControls s={s} set={set} />}
+      {tab === 'home' && <HomeControls s={s} set={set} />}
+      {tab === 'pos' && <PosControls s={s} set={set} />}
+      {tab === 'shop' && <>
       <div className="grid cols-2">
         <div className="card">
           <h3>🏢 بيانات الشركة (تظهر في الفاتورة)</h3>
@@ -220,6 +251,9 @@ export default function SettingsPage() {
         </p>
       </div>
 
+      </>}
+
+      {tab === 'safe' && <>
       <TwoFactorCard />
 
       <div className="card">
@@ -306,6 +340,8 @@ export default function SettingsPage() {
           </div>
         </div>
       )}
+
+      </>}
 
       {msg && <div className="save-flash">{msg}</div>}
     </div>

@@ -8,7 +8,7 @@ import {
   treasuryLedger, openReviewCount,
 } from '@/lib/db';
 import { num } from '@/lib/format';
-import { NAV, NAV_GROUPS, canSee } from '@/lib/nav';
+import { menuFor, orderedGroups } from '@/lib/nav';
 import { dueSummary } from '@/lib/cheques';
 import { dueTasks } from '@/lib/tasks';
 
@@ -98,7 +98,15 @@ export default function Home() {
   }
 
   const showMoney = role === 'admin' || role === 'accountant';
-  const items = NAV.filter((n) => canSee(n, role, s.perms));
+  const items = menuFor(role, s);
+  const show = (k) => !s.ui.homeHide.includes(k);
+  const favs = show('fav') ? s.ui.fav.map((h) => items.find((n) => n.href === h)).filter(Boolean) : [];
+  // من غير عناوين أقسام: كل المربعات ورا بعض
+  const sections = [
+    ...(favs.length ? [['⭐ المفضلة', favs]] : []),
+    ...(show('groups') ? orderedGroups(s.ui).map((g) => [g, items.filter((n) => n.group === g)])
+      : [['', orderedGroups(s.ui).flatMap((g) => items.filter((n) => n.group === g))]]),
+  ];
   const badgeOf = (href) =>
     href === '/lowstock' ? lowStock.length : href === '/review' ? reviews : href === '/cheques' ? due.soon : href === '/complete' ? noPrice : href === '/tasks' ? tasks : 0;
   const todo = [
@@ -114,34 +122,33 @@ export default function Home() {
     <div className="home">
       {showMoney && (
         <div className="home-stats">
-          <div className="hs"><span>مبيعات النهارده</span><b>{money(todaySales)}</b><small>{num(todayInv.length, ar)} فاتورة</small></div>
-          {role === 'admin' && <div className="hs"><span>ربح النهارده</span><b className="green-text">{money(Math.round(todayProfit))}</b><small>مصروفات {money(todayExpenses)}</small></div>}
-          {drawer !== null ? (
+          {show('sales') && <div className="hs"><span>مبيعات النهارده</span><b>{money(todaySales)}</b><small>{num(todayInv.length, ar)} فاتورة</small></div>}
+          {role === 'admin' && show('profit') && <div className="hs"><span>ربح النهارده</span><b className="green-text">{money(Math.round(todayProfit))}</b><small>مصروفات {money(todayExpenses)}</small></div>}
+          {show('drawer') && (drawer !== null ? (
             <Link href="/treasury" className="hs"><span>في الدرج</span><b>{money(drawer)}</b><small>محصّل النهارده {money(collectedToday)}</small></Link>
           ) : (
             <Link href="/dayclose" className="hs"><span>في الدرج</span><b style={{ fontSize: 14 }}>اعمل إقفال يومية</b><small>عشان البرنامج يعرف فلوس الدرج</small></Link>
-          )}
-          <div className="hs"><span>آجل على العملاء</span><b className="red-text">{money(debt)}</b><small>مع المندوبين {money(repMoney)}</small></div>
-          <a className="hs hs-wa" target="_blank" rel="noreferrer"
+          ))}
+          {show('debt') && <div className="hs"><span>آجل على العملاء</span><b className="red-text">{money(debt)}</b><small>مع المندوبين {money(repMoney)}</small></div>}
+          {show('wa') && <a className="hs hs-wa" target="_blank" rel="noreferrer"
              href={`https://wa.me/?text=${encodeURIComponent(dailySummaryText())}`}>
             <span>📤</span><b>ملخص اليوم</b><small>واتساب</small>
-          </a>
+          </a>}
         </div>
       )}
 
-      {showMoney && todo.length > 0 && (
+      {showMoney && show('todo') && todo.length > 0 && (
         <div className="todo-row">
           <b>محتاج متابعة</b>
           {todo.map(([href, text]) => <Link key={text} href={href}>{text}</Link>)}
         </div>
       )}
 
-      {NAV_GROUPS.map((g) => {
-        const list = items.filter((n) => n.group === g);
+      {sections.map(([g, list]) => {
         if (!list.length) return null;
         return (
           <section key={g} className="tile-group">
-            <h4>{g}</h4>
+            {g && <h4>{g}</h4>}
             <div className="tiles">
               {list.map((n) => (
                 <Link key={n.href} href={n.href} className="tile" title={n.title}>

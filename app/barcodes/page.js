@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { listProducts, getSettings } from '@/lib/db';
 import { num } from '@/lib/format';
+import { LANGS, DEFAULT_RAW, canRaw, renderLabel, buildJob, calibrateJob } from '@/lib/labelRaw';
 
 const SIZES = {
   '38x25': { w: 38, h: 25 },
@@ -15,10 +16,10 @@ const SIZES = {
 // وإلا الطابعة بتقرّب كل خط لوحده والقارئ مابيعرفش يقرا الباركود.
 const DOT = 0.125; // مم
 const PAD = 3; // حواف الاستيكر يمين وشمال (مم)
-function barWidth(modules, labelW) {
+function barWidth(modules, labelW, max) {
   const dots = Math.floor((labelW - PAD) / DOT / modules);
   if (dots < 1) return '100%'; // كود طويل جداً على المقاس ده
-  return `${Math.min(4, dots) * DOT * modules}mm`;
+  return `${Math.min(max, dots) * DOT * modules}mm`;
 }
 
 // بدل ما الكلام الطويل يتقص ويختفي: الخط بيصغر لحد ما الكلام كله يدخل
@@ -35,7 +36,22 @@ function fitTexts() {
       el.style.fontSize = size + 'px';
     }
   });
+  // الخط المكبّر ممكن يزق آخر سطر بره الاستيكر: بنصغّر الأكبر فالأكبر لحد ما كله يدخل
+  document.querySelectorAll('.sticker').forEach((box) => {
+    const texts = [...box.querySelectorAll('.s-co, .s-name, .s-price')];
+    for (let i = 0; i < 80 && box.scrollHeight > box.clientHeight + 1; i++) {
+      const px = (el) => parseFloat(getComputedStyle(el).fontSize);
+      const big = texts.sort((a, b) => px(b) - px(a))[0];
+      if (!big || px(big) <= 6) break;
+      big.style.fontSize = px(big) - 0.5 + 'px';
+    }
+  });
 }
+
+// تفصيل الاستيكر: بيتحفظ على الجهاز. dx/dy = تحريك الطباعة على الورقة بالمللي
+const FINE = { dx: 0, dy: 0, co: '', coPt: 7.5, namePt: 7.5, pricePt: 9, bar: 4, showCode: true, showName: true };
+// اسم الشركة الطويل بمسافات كتير بيصغر لحد ما مايتقريش، فبناخد الجزء الأول منه
+const shortName = (n) => String(n || '').trim().split(/\s{2,}/)[0];
 
 // اتجاه الطباعة على الرول: الطابعات بتختلف في ناحية دخول الورق، فالاستيكر ممكن يطلع مقلوب
 // مع إن الملف نفسه معدول. بنلف الاستيكر هنا، والورقة بتتلف معاه في ٩٠ و٢٧٠.
@@ -56,24 +72,25 @@ function turn({ w, h }, rot, mirror) {
 // سعر النقدي لو مش مكتوب للصنف بنرجع لسعر البيع (زي شاشة باركود العملاء)
 const labelPrice = (p, retail) => (retail && Number(p.priceRetail) > 0 ? p.priceRetail : p.price);
 
-function Sticker({ p, size, rot, mirror, settings, showCo, showPrice, retail }) {
+function Sticker({ p, size, rot, mirror, settings, showCo, showPrice, retail, fine }) {
   const code = String(p.barcode || p.code);
   const body = (
     <>
-      {showCo && <div className="s-co fit-1">{settings.companyName}</div>}
-      <div className="s-name fit-2">{p.name}</div>
+      {showCo && <div className="s-co fit-1">{fine.co.trim() || shortName(settings.companyName)}</div>}
+      {fine.showName && <div className="s-name fit-2">{p.name}</div>}
       <svg className="bc-svg" data-code={code}></svg>
-      <div className="s-code">{code}</div>
+      {fine.showCode && <div className="s-code">{code}</div>}
       {showPrice && <div className="s-price fit-1">{num(labelPrice(p, retail), settings.arabicDigits)} {settings.currency}</div>}
     </>
   );
-  if (!size) return <div className="sticker">{body}</div>;
+  const vars = { '--s-co': `${fine.coPt}pt`, '--s-name': `${fine.namePt}pt`, '--s-price': `${fine.pricePt}pt` };
+  if (!size) return <div className="sticker" style={vars}>{body}</div>;
   const side = rot === 90 || rot === 270;
   return (
     <div className="sticker-page" style={{ width: `${side ? size.h : size.w}mm`, height: `${side ? size.w : size.h}mm` }}>
-      <div className="sticker" style={{
+      <div className="sticker" style={{ ...vars,
         width: `${size.w}mm`, height: `${size.h}mm`,
-        transform: turn(size, rot, mirror),
+        transform: `translate(${fine.dx}mm, ${fine.dy}mm) ${turn(size, rot, mirror)}`.replace(' none', ''),
       }}>{body}</div>
     </div>
   );
@@ -94,6 +111,12 @@ export default function BarcodesPage() {
   const [retail, setRetail] = useState(false); // السعر على الاستيكر: جملة ولا نقدي
   const [preview, setPreview] = useState(false);
   const [testOne, setTestOne] = useState(false); // استيكر واحد تجربة
+  const [fine, setFine] = useState(FINE);
+  const [raw, setRaw] = useState(DEFAULT_RAW); // الطباعة المباشرة
+  const [hasRaw, setHasRaw] = useState(false);
+  const [printers, setPrinters] = useState([]);
+  const [note, setNote] = useState('');
+  const canvasRef = useRef(null);
   const printing = useRef(false);
 
   useEffect(() => {
@@ -110,6 +133,8 @@ export default function BarcodesPage() {
     try {
       const saved = JSON.parse(localStorage.getItem('saqqa_label') || 'null');
       if (saved) {
+        if (saved.raw) setRaw({ ...DEFAULT_RAW, ...saved.raw });
+        if (saved.fine) setFine({ ...FINE, ...saved.fine });
         if (saved.paper) setPaper(saved.paper);
         if (saved.custom) setCustom(saved.custom);
         if (ROTATIONS.some((r) => r.v === saved.rot)) setRot(saved.rot);
@@ -119,6 +144,7 @@ export default function BarcodesPage() {
         if (typeof saved.showPrice === 'boolean') setShowPrice(saved.showPrice);
       }
     } catch {}
+    if (canRaw()) { setHasRaw(true); window.electronAPI.getPrinters().then(setPrinters).catch(() => {}); }
   }, []);
 
   function remember(patch) {
@@ -127,6 +153,59 @@ export default function BarcodesPage() {
       localStorage.setItem('saqqa_label', JSON.stringify({ ...cur, ...patch }));
     } catch {}
   }
+
+  function tune(patch) { const next = { ...fine, ...patch }; setFine(next); remember({ fine: next }); }
+
+  function tuneRaw(patch) { const next = { ...raw, ...patch }; setRaw(next); remember({ raw: next }); }
+
+  const direct = hasRaw && raw.on && paper !== 'a4'; // هنتخطى إعدادات الويندوز؟
+  const sizeNow = paper === 'a4' ? null : paper === 'custom' ? custom : SIZES[paper];
+  function labelJob(product) {
+    return renderLabel({
+      product, size: sizeNow, rot, mirror, fine, dpi: raw.dpi,
+      co: showCo ? fine.co.trim() || shortName(settings.companyName) : '',
+      price: showPrice ? `${num(labelPrice(product, retail), settings.arabicDigits)} ${settings.currency}` : '',
+    });
+  }
+  // المعاينة في الطباعة المباشرة = نفس النقط اللي رايحة للطابعة
+  useEffect(() => {
+    if (!preview || !direct || !labels.length) return;
+    let old = false;
+    labelJob(labels[0].product).then(({ canvas, problem }) => {
+      const el = canvasRef.current;
+      if (old || !el) return;
+      el.width = canvas.width; el.height = canvas.height;
+      const ctx = el.getContext('2d');
+      const mm = raw.dpi / 25.4;
+      ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, el.width, el.height);
+      ctx.drawImage(canvas, Math.round(fine.dx * mm), Math.round(fine.dy * mm));
+      setNote(problem ? '⛔ ' + problem : '');
+    }).catch(() => { if (!old) setNote('⛔ الكود ده ماينفعش باركود'); });
+    return () => { old = true; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [preview, direct, labels, paper, custom.w, custom.h, rot, mirror, fine, raw, showCo, showPrice, retail, settings]);
+
+  async function sendRaw(make, okText) {
+    if (printing.current) return;
+    if (!raw.printer) { setNote('⚠️ اختار طابعة الاستيكر الأول'); return; }
+    printing.current = true;
+    setNote('⏳ بنبعت للطابعة...');
+    try {
+      const r = await window.electronAPI.printRaw(raw.printer, await make());
+      setNote(r?.ok ? okText : '⛔ ' + (r?.error || 'الطباعة ماتمتش'));
+    } catch (e) { setNote('⛔ ' + (e.message || 'الطباعة ماتمتش')); } finally { printing.current = false; }
+  }
+  const pageMm = () => (rot === 90 || rot === 270 ? { w: sizeNow.h, h: sizeNow.w } : sizeNow);
+  const directPrint = (one) => sendRaw(async () => {
+    const jobs = [];
+    for (const l of one ? [{ ...labels[0], count: 1 }] : labels) {
+      const r = await labelJob(l.product);
+      if (r.problem) throw new Error(`${l.product.name}: ${r.problem}`);
+      jobs.push({ img: r.img, count: Math.max(1, Math.floor(l.count)) });
+    }
+    return buildJob(jobs, { ...raw, page: pageMm(), dx: fine.dx, dy: fine.dy });
+  }, one ? '✅ اتبعت استيكر تجربة للطابعة' : '✅ اتبعت للطابعة');
+  const calibrate = () => sendRaw(async () => calibrateJob({ ...raw, page: pageMm() }), '✅ الطابعة هتمشّي كام استيكر وتقيس المسافة');
 
   // رسم الباركود بعد كل تعديل في القائمة
   useEffect(() => {
@@ -144,7 +223,7 @@ export default function BarcodesPage() {
             displayValue: false,
           });
           // الطول بيتمط على المساحة الفاضية، والعرض على قد نقط الطابعة
-          el.style.width = barWidth(parseFloat(el.getAttribute('width')) / 2, labelW);
+          el.style.width = barWidth(parseFloat(el.getAttribute('width')) / 2, labelW, fine.bar);
           el.setAttribute('preserveAspectRatio', 'none');
           el.removeAttribute('width');
           el.removeAttribute('height');
@@ -152,7 +231,7 @@ export default function BarcodesPage() {
       });
       fitTexts();
     })();
-  }, [labels, showPrice, showCo, retail, paper, custom.w, custom.h, rot, preview]);
+  }, [labels, showPrice, showCo, retail, paper, custom.w, custom.h, rot, preview, fine]);
 
   // Esc بيقفل المعاينة
   useEffect(() => {
@@ -282,10 +361,29 @@ export default function BarcodesPage() {
           <div className="dlg-box label-preview" role="dialog" aria-label="معاينة قبل الطباعة" onClick={(e) => e.stopPropagation()}>
             <h3>👁️ معاينة قبل الطباعة</h3>
             <div className="lp-stage">
-              <div className="lp-paper" style={{ zoom: size ? Math.min(2.4, 95 / Math.max(size.w, size.h)) : 1.6 }}>
-                <Sticker p={allStickers[0]} size={size} rot={rot} mirror={mirror} settings={settings} showCo={showCo} showPrice={showPrice} retail={retail} />
-              </div>
+              {direct ? <canvas ref={canvasRef} className="lp-canvas" aria-label="الاستيكر زي ما هيتطبع" style={{ width: `min(100%, ${(side ? size.h : size.w) * 9}px)` }} /> : <div className="lp-paper" style={{ zoom: Math.min(size ? Math.min(2.4, 95 / Math.max(size.w, size.h)) : 1.6, (Math.min(460, window.innerWidth * 0.94) - 80) / ((size ? (side ? size.h : size.w) : 38) * 3.78)) }}>
+                <Sticker p={allStickers[0]} size={size} rot={rot} mirror={mirror} settings={settings} showCo={showCo} showPrice={showPrice} retail={retail} fine={fine} />
+              </div>}
             </div>
+            {note && <p role="status" className="lp-note"><b>{note}</b></p>}
+            {size && (hasRaw ? (
+              <div className="lp-direct">
+                <label className="opt-check"><input type="checkbox" checked={raw.on} onChange={(e) => tuneRaw({ on: e.target.checked })} /><span>⚡ طباعة مباشرة<small className="muted">البرنامج بيتحكم في الطابعة بنفسه، من غير إعدادات الويندوز</small></span></label>
+                {raw.on && (
+                  <>
+                    <label className="field"><span>طابعة الاستيكر</span><select value={raw.printer} onChange={(e) => tuneRaw({ printer: e.target.value, lang: /zebra|zdesigner|zpl/i.test(e.target.value) ? 'zpl' : 'tspl' })}><option value="">اختار...</option>{printers.map((p) => <option key={p}>{p}</option>)}</select></label>
+                    <details>
+                      <summary>طلعت رموز أو ورق فاضي؟</summary>
+                      <label className="opt-row"><span>لغة الطابعة</span><select style={{ width: 'auto' }} value={raw.lang} onChange={(e) => tuneRaw({ lang: e.target.value })}>{Object.entries(LANGS).map(([k, t]) => <option key={k} value={k}>{t}</option>)}</select></label>
+                      <label className="opt-row"><span>دقة الطابعة</span><select style={{ width: 'auto' }} value={raw.dpi} onChange={(e) => tuneRaw({ dpi: Number(e.target.value) })}><option value={203}>203 (أغلب الطابعات)</option><option value={300}>300</option></select></label>
+                      <label className="opt-row"><span>المسافة بين الاستيكرات (مم)</span><input type="number" min="0" max="10" step="0.5" style={{ width: 80 }} value={raw.gap} onChange={(e) => tuneRaw({ gap: Math.max(0, Math.min(10, Number(e.target.value) || 0)) })} /></label>
+                      <label className="opt-row"><span>درجة السواد {raw.density}</span><input type="range" min="1" max="15" value={raw.density} onChange={(e) => tuneRaw({ density: Number(e.target.value) })} /></label>
+                      <button type="button" onClick={calibrate}>📏 خلّي الطابعة تقيس الورق</button>
+                    </details>
+                  </>
+                )}
+              </div>
+            ) : <p className="muted lp-note">⚡ الطباعة المباشرة اللي بتتخطى إعدادات الويندوز شغالة من برنامج الكمبيوتر، النسخة الجديدة.</p>)}
             <p className="muted lp-note">
               {size
                 ? `${allStickers.length} استيكر، مقاس ${size.w}×${size.h} مم. الشكل اللي فوق هو اللي رايح للطابعة.`
@@ -309,9 +407,32 @@ export default function BarcodesPage() {
                 </p>
               </>
             )}
+            <details className="lp-fine">
+              <summary>🎛️ تفصيل الاستيكر</summary>
+              {size && (
+                <div className="lp-move">
+                  <span>الكلام طالع بره الاستيكر؟ حرّكه</span>
+                  <div className="lp-pad">
+                    <button type="button" aria-label="فوق" onClick={() => tune({ dy: fine.dy - 0.5 })}>▲</button>
+                    <button type="button" aria-label="يمين" onClick={() => tune({ dx: fine.dx + 0.5 })}>▶</button>
+                    <b>{Math.abs(fine.dx)} مم {fine.dx > 0 ? 'يمين' : fine.dx < 0 ? 'شمال' : ''} · {Math.abs(fine.dy)} مم {fine.dy > 0 ? 'تحت' : fine.dy < 0 ? 'فوق' : ''}</b>
+                    <button type="button" aria-label="شمال" onClick={() => tune({ dx: fine.dx - 0.5 })}>◀</button>
+                    <button type="button" aria-label="تحت" onClick={() => tune({ dy: fine.dy + 0.5 })}>▼</button>
+                  </div>
+                </div>
+              )}
+              {showCo && <label className="field"><span>اسم المحل على الاستيكر</span><input value={fine.co} placeholder={shortName(settings.companyName)} onChange={(e) => tune({ co: e.target.value })} /></label>}
+              {[['namePt', 'خط اسم الصنف', 5, 14, fine.showName], ['pricePt', 'خط السعر', 6, 20, showPrice], ['coPt', 'خط اسم المحل', 5, 14, showCo]].map(([k, t, min, max, on]) => on && (
+                <label key={k} className="opt-row"><span>{t} {fine[k]}</span><input type="range" min={min} max={max} step="0.5" value={fine[k]} onChange={(e) => tune({ [k]: Number(e.target.value) })} /></label>
+              ))}
+              <label className="opt-row"><span>سُمك خطوط الباركود</span><select style={{ width: 'auto' }} value={fine.bar} onChange={(e) => tune({ bar: Number(e.target.value) })}><option value={4}>أكبر حاجة تنفع</option><option value={3}>وسط</option><option value={2}>رفيع</option></select></label>
+              <label className="opt-check"><input type="checkbox" checked={fine.showName} onChange={(e) => tune({ showName: e.target.checked })} /><span>اسم الصنف</span></label>
+              <label className="opt-check"><input type="checkbox" checked={fine.showCode} onChange={(e) => tune({ showCode: e.target.checked })} /><span>رقم الباركود تحت الخطوط</span></label>
+              <button type="button" className="btn-sm" onClick={() => tune(FINE)}>↩️ رجّع الأصلي</button>
+            </details>
             <div className="lp-actions">
-              <button className="btn-accent" onClick={() => doPrint(false)}>🖨️ اطبع الكل ({allStickers.length})</button>
-              {size && <button className="btn-primary" onClick={() => doPrint(true)}>🧪 استيكر واحد تجربة</button>}
+              <button className="btn-accent" onClick={() => (direct ? directPrint(false) : doPrint(false))}>🖨️ اطبع الكل ({allStickers.length})</button>
+              {size && <button className="btn-primary" onClick={() => (direct ? directPrint(true) : doPrint(true))}>🧪 استيكر واحد تجربة</button>}
               <button onClick={() => setPreview(false)}>رجوع</button>
             </div>
           </div>
@@ -323,7 +444,7 @@ export default function BarcodesPage() {
       )}
       <div className={`sticker-sheet${size ? ' roll' : ''}${testOne ? ' test-one' : ''}`}>
         {allStickers.map((p, i) => (
-          <Sticker key={i} p={p} size={size} rot={rot} mirror={mirror} settings={settings} showCo={showCo} showPrice={showPrice} retail={retail} />
+          <Sticker key={i} p={p} size={size} rot={rot} mirror={mirror} settings={settings} showCo={showCo} showPrice={showPrice} retail={retail} fine={fine} />
         ))}
       </div>
     </div>

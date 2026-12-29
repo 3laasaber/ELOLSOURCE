@@ -1,4 +1,5 @@
 'use client';
+import { getPrinter } from '@/lib/printer';
 import { useEffect, useRef, useState } from 'react';
 import { useParams, useSearchParams, useRouter } from 'next/navigation';
 import QRCode from 'qrcode';
@@ -64,7 +65,7 @@ export default function PrintPage() {
       await document.fonts?.ready;
       await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
       if (window.electronAPI?.print) {
-        await window.electronAPI.print(settings?.printerName || '');
+        await window.electronAPI.print(getPrinter(settings));
       } else {
         window.print();
       }
@@ -114,7 +115,7 @@ export default function PrintPage() {
           <button disabled={!nav.last} title="أول فاتورة" onClick={() => nav.last && router.push(`/print/${nav.last.id}`)}>⏭</button>
         </div>
         <button className="btn-accent" onClick={doPrint}>
-          🖨️ طباعة{settings.printerName ? ` — ${settings.printerName}` : ''}
+          🖨️ طباعة{getPrinter(settings) ? ` — ${getPrinter(settings)}` : ''}
         </button>
         <button onClick={() => {
           const next = paper === 'a4' ? 'a5' : paper === 'a5' ? 'thermal' : 'a4';

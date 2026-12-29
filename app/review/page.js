@@ -53,7 +53,7 @@ export default function ReviewPage() {
   return (
     <div>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8, marginBottom: 12 }}>
-        <h2 style={{ color: 'var(--brand)', margin: 0 }}>
+        <h2 style={{ color: 'var(--brand-text)', margin: 0 }}>
           🚩 طلبات المراجعة {open.length > 0 && <span className="badge red">{num(open.length, ar)} مفتوح</span>}
         </h2>
         {closed.length > 0 && (
@@ -85,7 +85,7 @@ export default function ReviewPage() {
                 {fmtDate(r.date, ar)} · طلبها {r.review.by || 'المحاسب'} يوم {fmtDate(r.review.at, ar)} {fmtTime(r.review.at, ar)}
               </div>
             </div>
-            <div style={{ fontSize: 18, fontWeight: 900, color: 'var(--brand)' }}>
+            <div style={{ fontSize: 18, fontWeight: 900, color: 'var(--brand-text)' }}>
               {num(r.amount, ar)} {settings.currency}
             </div>
           </div>

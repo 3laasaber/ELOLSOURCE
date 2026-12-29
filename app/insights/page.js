@@ -102,7 +102,7 @@ export default function InsightsPage() {
   return (
     <div>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12, flexWrap: 'wrap', gap: 8 }}>
-        <h2 style={{ color: 'var(--brand)', margin: 0 }}>🧠 مركز الذكاء — نصايح تزوّد مكسبك</h2>
+        <h2 style={{ color: 'var(--brand-text)', margin: 0 }}>🧠 مركز الذكاء — نصايح تزوّد مكسبك</h2>
       </div>
 
       {/* ملخص سريع */}

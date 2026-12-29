@@ -1,5 +1,6 @@
 'use client';
 // معاينة وطباعة طلب البضاعة — A4 من غير أي أسعار + إرسال واتساب للمورد
+import { getPrinter } from '@/lib/printer';
 import { useEffect, useState } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import { getOrder, getSettings } from '@/lib/db';
@@ -19,7 +20,7 @@ export default function OrderPrintPage() {
 
   function doPrint() {
     if (typeof window !== 'undefined' && window.electronAPI?.print) {
-      window.electronAPI.print(settings?.printerName || '');
+      window.electronAPI.print(getPrinter(settings));
     } else {
       window.print();
     }
@@ -31,7 +32,7 @@ export default function OrderPrintPage() {
     <div style={{ background: '#888', minHeight: '100vh', padding: '14px 0' }}>
       <div className="print-actions no-print">
         <button className="btn-accent" onClick={doPrint}>
-          🖨️ طباعة الطلب{settings.printerName ? ` — ${settings.printerName}` : ''}
+          🖨️ طباعة الطلب{getPrinter(settings) ? ` — ${getPrinter(settings)}` : ''}
         </button>
         {order.supplier?.phone && (
           <a className="btn btn-green" target="_blank" rel="noreferrer"
