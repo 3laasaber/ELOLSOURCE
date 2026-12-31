@@ -1,4 +1,5 @@
 'use client';
+import RepAssignments from './RepAssignments';
 // إدارة كلمات السر بعد نقلها للسيرفر — محفوظة مشفّرة هناك ومحدش يقدر يشوفها، بتتغيّر بس.
 // أي تغيير محتاج كلمة سر الأدمن الحالية (حتى لو حد فتح جهاز الأدمن وهو سايبه).
 import { useEffect, useState } from 'react';
@@ -191,6 +192,7 @@ export default function CredsCard({ s, setS }) {
           </div>
         </div>
       </div>
+      {Array.isArray(creds) && <RepAssignments reps={creds.filter(c => c.role === "rep")} admin={admin} />}
       {msg && <p style={{ marginTop: 10 }}>{msg}</p>}
     </div>
   );
