@@ -79,6 +79,7 @@ export default function PosPage() {
   const [customers, setCustomers] = useState([]);
   const [rows, setRows] = useState([emptyRow()]);
   const [number, setNumber] = useState(0);
+  const [dueDate, setDueDate] = useState('');
   const [payment, setPayment] = useState('نقدي');
   const [cashOnly, setCashOnly] = useState(false);
   const [saleMode, setSaleMode] = useState('auto');
@@ -172,6 +173,7 @@ export default function PosPage() {
       const d = JSON.parse(localStorage.getItem(DRAFT_KEY) || 'null');
       if (d && (d.rows?.some((r) => r.code || r.name) || d.customerName)) {
         setRows(d.rows?.length ? d.rows : [emptyRow()]);
+        setDueDate(d.dueDate || '');
         setCustomerName(d.customerName || '');
         setCustomerPhone(d.customerPhone || '');
         setPayment(getRole() !== 'admin' && localStorage.getItem('saqqa_cash_only_device')==='1' ? 'نقدي' : d.payment || 'نقدي');
@@ -217,10 +219,10 @@ export default function PosPage() {
     try {
       localStorage.setItem(
         DRAFT_KEY,
-        JSON.stringify({ rows, number, payment, customerName, customerPhone, extraDisc, paid, rep, saleMode, sourceOrderId, editingId: editingInv?.id })
+        JSON.stringify({ rows, number, payment, dueDate, customerName, customerPhone, extraDisc, paid, rep, saleMode, sourceOrderId, editingId: editingInv?.id })
       );
     } catch {}
-  }, [rows, number, payment, customerName, customerPhone, extraDisc, paid, rep, saved, settings, editingInv, sourceOrderId, saleMode]);
+  }, [rows, number, payment, dueDate, customerName, customerPhone, extraDisc, paid, rep, saved, settings, editingInv, sourceOrderId, saleMode]);
 
   // سكانر الباركود USB/بلوتوث: بيكتب بسرعة عالية وينهي بـ Enter — بنلتقطه من أي مكان في الشاشة
   useEffect(() => {
@@ -271,7 +273,7 @@ export default function PosPage() {
     window.addEventListener('keydown', onFn);
     return () => window.removeEventListener('keydown', onFn);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [saved, rows, products, customers, settings, role, customerName, customerPhone, payment, paid, extraDisc, rep, editingInv, canDisc, includeDebt, prevDebt, sourceOrderId, cashOnly, saleMode]);
+  }, [saved, rows, products, customers, settings, role, customerName, customerPhone, payment, dueDate, paid, extraDisc, rep, editingInv, canDisc, includeDebt, prevDebt, sourceOrderId, cashOnly, saleMode]);
 
   // تنبيه المديونية عند اختيار العميل — بيتعطل لحظة فتح فاتورة محفوظة عشان قيمها المسجلة متتمسحش
   useEffect(() => {
@@ -490,6 +492,7 @@ export default function PosPage() {
   }
 
   function selectCustomer(name) {
+    if (name !== customerName) setDueDate('');
     setCustomerName(name);
     const c = customers.find((x) => x.name === name);
     if (c && c.phone) setCustomerPhone(c.phone);
@@ -670,16 +673,21 @@ export default function PosPage() {
       if (c && !c.phone) saveCustomer({ ...c, phone: customerPhone });
     }
 
+    const matches = customerName ? listCustomers().filter(c=>c.name===customerName) : [];
+    const customerId = matches.length===1 ? matches[0].id : null;
+    const invoiceDue = remaining>0 ? dueDate || null : null;
     // تعديل فاتورة محفوظة: بنحدّث نفس الفاتورة (المخزون بيتظبط بفرق التعديل تلقائياً)
     if (editingInv) {
       const inv = updateInvoice({
         ...editingInv,
+        dueDate:invoiceDue,
         saleMode: activeSaleMode,
         payment,
         rep: rep.trim(),
         repStatus: rep.trim() ? (editingInv.repStatus || 'مع المندوب') : '',
         customer: {
           ...editingInv.customer,
+          id:customerId,
           name: customerName || 'عميل نقدي',
           phone: customerPhone,
           address: customers.find((c) => c.name === customerName)?.address || editingInv.customer?.address || '',
@@ -712,7 +720,9 @@ export default function PosPage() {
       cashier: getCashierName(), // مين عمل الفاتورة
       rep: rep.trim(),
       repStatus: rep.trim() ? 'مع المندوب' : '',
+      dueDate:invoiceDue,
       customer: {
+        id:customerId,
         name: customerName || 'عميل نقدي',
         phone: customerPhone,
         number: Math.max(1, customers.findIndex((c) => c.name === customerName) + 1),
@@ -781,6 +791,7 @@ export default function PosPage() {
     setSaleMode('auto');
     localStorage.removeItem(DRAFT_KEY);
     setRows([emptyRow()]);
+    setDueDate('');
     setCustomerName('');
     setCustomerPhone('');
     setExtraDisc(0);
@@ -822,6 +833,7 @@ export default function PosPage() {
     setSaved(null);
     setRows([...its, emptyRow()]);
     setNumber(inv.number);
+    setDueDate(inv.dueDate || '');
     setPayment(inv.payment || 'نقدي');
     setCustomerName(inv.customer?.name === 'عميل نقدي' ? '' : inv.customer?.name || '');
     setCustomerPhone(inv.customer?.phone || '');
@@ -1179,6 +1191,10 @@ export default function PosPage() {
                 onChange={(e) => setPaid(e.target.value)}
               />
             </div>
+            {remaining>0 && payment==='آجل' && <label className="row">
+              <span>تاريخ الاستحقاق (اختياري)</span>
+              <input type="date" value={dueDate} onChange={e=>setDueDate(e.target.value)} />
+            </label>}
             <div className="row">
               <span>{paymentCalc.shortage > 0 ? 'مبلغ ناقص — لا يُسجّل آجل' : payment === 'آجل' && remaining > 0 ? 'الباقي آجل على العميل' : paymentCalc.change > 0 ? 'الباقي للعميل' : 'المتبقي'}</span>
               <b className={remaining > 0 || paymentCalc.shortage > 0 ? 'red-text' : 'green-text'}>{num(paymentCalc.shortage || remaining || paymentCalc.change, ar)}</b>

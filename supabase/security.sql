@@ -335,15 +335,7 @@ begin
       where p_since is null or (updated_at, id) > (p_since, coalesce(p_after, ''))
       order by updated_at, id limit lim) s;
     return res;
-  elsif p_table = 'customers' then
-    if (public.saqqa_token_row(p_token)).token_hash is null and not public.saqqa_is_staff() then return null; end if;
-    select coalesce(jsonb_agg(x order by x->>'updated_at', x->>'id'), '[]'::jsonb) into res from (
-      select jsonb_strip_nulls(jsonb_build_object('id', id, 'updated_at', updated_at,
-        'name', data->'name', 'phone', data->'phone', 'priceType', data->'priceType')) x
-      from public.customers
-      where p_since is null or (updated_at, id) > (p_since, coalesce(p_after, ''))
-      order by updated_at, id limit lim) s;
-    return res;
+
   end if;
   return null;
 end $$;
@@ -354,9 +346,7 @@ language plpgsql stable security definer set search_path = '' as $$
 begin
   if p_table = 'products' then
     return coalesce((select jsonb_agg(id) from public.products), '[]'::jsonb);
-  elsif p_table = 'customers' then
-    if (public.saqqa_token_row(p_token)).token_hash is null and not public.saqqa_is_staff() then return null; end if;
-    return coalesce((select jsonb_agg(id) from public.customers), '[]'::jsonb);
+
   end if;
   return null;
 end $$;
@@ -390,25 +380,22 @@ begin
   if jsonb_typeof(p_row) <> 'object' or length(p_row::text) > 300000 then
     return jsonb_build_object('ok', false, 'error', 'bad');
   end if;
+  if p_row->>'source' = 'مندوب' or p_row->>'kind' = 'تحصيل' or nullif(p_row->>'rep','') is not null then
+    return jsonb_build_object('ok',false,'error','scope');
+  end if;
   rid := coalesce(nullif(p_row->>'id', ''), gen_random_uuid()::text);
   if length(rid) > 80 then return jsonb_build_object('ok', false, 'error', 'bad'); end if;
   row := (p_row - 'review') || jsonb_build_object('id', rid, 'status', 'جديد', 'createdAt', ts);
   insert into public.store_orders (id, data, updated_at) values (rid, row, now()) on conflict (id) do nothing;
-  return jsonb_build_object('ok', true, 'row', (select data from public.store_orders where id = rid));
+  return jsonb_build_object('ok', true, 'row', row);
 end $$;
 
 -- كشف حساب عميل للمندوب (الحقول اللي الكشف محتاجها بس)
 create or replace function public.saqqa_rep_account(p_token text, p_name text) returns jsonb
 language plpgsql stable security definer set search_path = '' as $$
 begin
-  if (public.saqqa_token_row(p_token)).token_hash is null and not public.saqqa_is_staff() then return null; end if;
-  return jsonb_build_object(
-    'invoices', coalesce((select jsonb_agg(jsonb_build_object('id', id, 'type', data->'type', 'number', data->'number',
-        'date', data->'date', 'totals', data->'totals', 'itemsCount', jsonb_array_length(coalesce(data->'items', '[]'::jsonb))))
-      from (select id, data from public.invoices where data->'customer'->>'name' = p_name limit 300) i), '[]'::jsonb),
-    'payments', coalesce((select jsonb_agg(jsonb_build_object('id', id, 'date', data->'date', 'amount', data->'amount',
-        'number', data->'number', 'customerName', data->'customerName'))
-      from (select id, data from public.payments where data->>'customerName' = p_name limit 300) p), '[]'::jsonb));
+  -- Legacy name-only API is disabled. See rep-customers.sql.
+  return null;
 end $$;
 
 -- ---------- الصلاحيات ----------

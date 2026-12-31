@@ -4,6 +4,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import {
+  repData,
   listProducts,
   getSettings,
   fetchSettingsCloud,
@@ -11,22 +12,18 @@ import {
   cloudConfigFromHash,
   getRole,
   pricesSyncedAt,
-  listCustomers,
   sendRepOrder,
   sendRepCollection,
   flushRepOrders,
   listPendingRepOrders,
   syncPull,
   listPublicProducts,
-  listPublicCustomers,
   syncPublicProducts,
-  syncPublicCustomers,
-  fetchCustomerAccountCloud,
-  customerAccountLocal,
 } from '@/lib/db';
 import { num, fmtDate, fmtTime } from '@/lib/format';
 import { saleUnitPrice, offerNote } from '@/lib/salePricing';
-import { repLogin } from '@/lib/auth';
+import RepStatement from '@/components/RepStatement';
+import { repLogin, repLogout, repAuth } from '@/lib/auth';
 import BarcodeScanner from '@/components/BarcodeScanner';
 import ImageZoom from '@/components/ImageZoom';
 import { useLazyImages } from '@/lib/useLazyImages';
@@ -89,18 +86,16 @@ export default function InquiryPage() {
       if (staff) {
         // جهاز المحل: عنده الأصناف والعملاء كاملين — مانسحبش نسخة خفيفة فوقهم
         setProducts(listProducts());
-        setCustomers(listCustomers());
       } else {
         // موبايل المندوب: النسخة الخفيفة (ولو لسه فاضية، اللي اتخزن من النسخة القديمة)
         const pp = listPublicProducts();
-        const pc = listPublicCustomers();
         setProducts(pp.length ? pp : listProducts());
-        setCustomers(pc.length ? pc : listCustomers());
       }
-      setPending(listPendingRepOrders().length);
-      setRepName(sessionStorage.getItem('saqqa_rep_name') || '');
+      for (const key of ['saqqa_rep_auth','saqqa_pub_customers','saqqa_pub_cmarker','saqqa_pub_cmarker_id'])
+        localStorage.removeItem(key);
+      setRepName(repAuth()?.name || '');
       try { setFav(JSON.parse(localStorage.getItem('saqqa_rep_fav') || '[]')); } catch {}
-      setAuthed(sessionStorage.getItem('saqqa_inquiry') === '1');
+      setAuthed(!!repAuth() && sessionStorage.getItem('saqqa_inquiry') === '1');
       setInApp(sessionStorage.getItem('saqqa_authed') === '1'); // موظف داخل البرنامج
       setLoading(false);
       setSyncedAt(pricesSyncedAt());
@@ -127,16 +122,59 @@ export default function InquiryPage() {
     return () => clearTimeout(t);
   }, []);
 
-  // أول ما النت يرجع، الطلبات المستنية بتتبعت لوحدها
-  useEffect(() => {
-    if (!online) return;
-    (async () => {
-      const n = await flushRepOrders();
-      const left = listPendingRepOrders().length;
-      setPending(left);
-      if (n > 0) setSent(`📤 اتبعت ${n} طلب كانوا مستنيين النت`);
-    })();
-  }, [online]);
+  const sendingQueue = useRef(false);
+  const [scopeStatus, setScopeStatus] = useState('');
+  const request = useRef(0);
+  const statement = useRef(0);
+  function clearCustomer() {
+    statement.current++;
+    setAccount(null); setCollect(null); setCust(null); setCustQ('');
+  }
+  function logout() {
+    request.current++;
+    repLogout(); setAuthed(false); setRepName(''); setPass('');
+    clearCustomer(); setCustomers([]); setPickCust(false); setPending(0);
+    setShowCart(false); setCart({}); setNotes(''); setSent(null);
+  }
+  async function refreshScope() {
+    const seq = ++request.current;
+    const auth = repAuth();
+    if (!auth?.token || auth.role !== 'rep' || !navigator.onLine) {
+      setCustomers([]); setScopeStatus('حسابات العملاء محتاجة دخول بكود المندوب واتصال بالإنترنت.');
+      statement.current++; setAccount(null);
+      return;
+    }
+    setScopeStatus('بنحدّث العملاء…');
+    const result = await repData('saqqa_my_customers');
+    if (seq !== request.current) return;
+    if (!result?.repId || !Array.isArray(result.customers)) {
+      clearCustomer(); setCustomers([]); setScopeStatus('تعذّر تأكيد الصلاحية. راجع الاتصال أو سجّل دخول تاني.');
+      return;
+    }
+    sessionStorage.setItem('saqqa_rep_auth', JSON.stringify({ ...auth, repId:result.repId }));
+    const assigned = result.customers.map(c=>({...c,repId:result.repId}));
+    if (cust) {
+      const updated = assigned.find(c=>c.id===cust.id && c.name===cust.name);
+      if (!updated) clearCustomer();
+      else setCust(updated);
+    }
+    setCustomers(assigned);
+    setScopeStatus(assigned.length ? '' : 'لسه مفيش عملاء مخصصين ليك. راجع الإدارة.');
+    if (!sendingQueue.current) {
+      sendingQueue.current = true;
+      try { await flushRepOrders(); } finally { sendingQueue.current = false; }
+    }
+    if (seq === request.current) setPending(listPendingRepOrders().length);
+  }
+  useEffect(()=>{
+    if (!authed || !repName) return;
+    refreshScope();
+    const refresh = () => { if (!document.hidden) refreshScope(); };
+    document.addEventListener('visibilitychange',refresh);
+    const timer = setInterval(refresh,60000);
+    return () => { request.current++; clearInterval(timer); document.removeEventListener('visibilitychange',refresh); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  },[authed,repName,online,cust?.id]);
 
   // السعر حسب نوع العميل: تاجر جملة = سعر البيع · غيره = سعر النقدي
   // وبالعروض وأسعار الكميات زي فاتورة البيع
@@ -177,11 +215,11 @@ export default function InquiryPage() {
 
   async function submitOrder() {
     if (!cartRows.length) return;
-    if (!cust?.name) { setPickCust(true); return; }
+    if (!cust?.name) { setShowCart(false); setPickCust(true); refreshScope(); return; }
     setSending(true);
     const order = {
       trader: { name: cust.name, phone: cust.phone || '' },
-      source: 'مندوب',
+      source: 'مندوب', customerId:cust.id, repId:cust.repId,
       rep: repName,
       notes: notes.trim(),
       items: cartRows.map((r) => ({
@@ -191,6 +229,8 @@ export default function InquiryPage() {
     };
     const res = await sendRepOrder(order);
     setSending(false);
+    if (repAuth()?.repId !== cust.repId) return;
+    if (res.denied) { clearCustomer(); setShowCart(false); refreshScope(); window.alert('تعذّر الإرسال. راجع تخصيص العميل.'); return; }
     setCart({});
     setNotes('');
     setShowCart(false);
@@ -216,19 +256,17 @@ export default function InquiryPage() {
     try {
       if (staffRef.current) {
         // جهاز المحل: نفس المزامنة التزايدية بتاعة البرنامج (اللي اتغير بس)
-        await syncPull(['products', 'customers', 'settings']);
+        await syncPull(['products', 'settings']);
         if (!alive) return;
         setProducts(listProducts());
-        setCustomers(listCustomers());
         setSettings(getSettings());
         localStorage.setItem('saqqa_prices_synced_at', new Date().toISOString());
       } else {
         // موبايل المندوب: اللي اتغير من آخر مرة بس، من غير صور ولا سعر شراء
-        const [st, list, cl] = await Promise.all([fetchSettingsCloud(), syncPublicProducts(), syncPublicCustomers()]);
+        const [st, list] = await Promise.all([fetchSettingsCloud(), syncPublicProducts()]);
         if (!alive) return;
         if (st) setSettings((prev) => ({ ...prev, ...st }));
         if (list && list.length) setProducts(list);
-        if (cl && cl.length) setCustomers(cl);
       }
       setSyncedAt(pricesSyncedAt());
     } catch {}
@@ -271,6 +309,7 @@ export default function InquiryPage() {
     sessionStorage.setItem('saqqa_inquiry', '1');
     if (r.name) sessionStorage.setItem('saqqa_rep_name', r.name);
     else sessionStorage.removeItem('saqqa_rep_name');
+    setPass('');
     setRepName(r.name || '');
     setErr('');
     setAuthed(true);
@@ -304,13 +343,15 @@ export default function InquiryPage() {
     });
   }
 
-  // 📄 كشف حساب العميل — من السحابة لو فيه نت، وإلا من بيانات الجهاز
   async function openAccount() {
-    if (!cust?.name) return;
+    if (!cust?.id) return;
+    const seq = ++statement.current;
     setAccLoading(true);
-    setAccount({ name: cust.name, loading: true });
-    const acc = (online && (await fetchCustomerAccountCloud(cust.name))) || customerAccountLocal(cust.name);
-    setAccount(acc);
+    setAccount({ name:cust.name });
+    const data = online && await repData('saqqa_my_statement', { p_customer_id:cust.id });
+    if (seq !== statement.current) return;
+    setAccount(data?.name===cust.name && Array.isArray(data.invoices) && Array.isArray(data.payments)
+      ? data : {name:cust.name,error:data?.error || 'unavailable'});
     setAccLoading(false);
   }
 
@@ -321,6 +362,8 @@ export default function InquiryPage() {
     setSending(true);
     const res = await sendRepCollection({ customer: cust, amount, notes: collect.notes || '', rep: repName });
     setSending(false);
+    if (repAuth()?.repId !== cust.repId) return;
+    if (res.denied) { clearCustomer(); setShowCart(false); refreshScope(); window.alert('تعذّر الإرسال. راجع تخصيص العميل.'); return; }
     setCollect(null);
     setPending(listPendingRepOrders().length);
     setSent(res.sent
@@ -365,23 +408,23 @@ export default function InquiryPage() {
           )}
           <button
             className="btn-sm"
-            onClick={() => { sessionStorage.removeItem('saqqa_inquiry'); setAuthed(false); }}
+            onClick={logout}
           >🔒</button>
         </div>
       </div>
       <div className="inquiry-body">
         {/* العميل اللي المندوب واقف عنده — السعر بيتظبط على نوعه */}
-        <button className={`rep-cust ${cust ? 'on' : ''}`} onClick={() => setPickCust(true)}>
+        {repName && <button className={`rep-cust ${cust ? 'on' : ''}`} onClick={() => { setPickCust(true); refreshScope(); }}>
           {cust ? (
             <>
               <b>👤 {cust.name}</b>
               <small>{cust.priceType === 'تاجر جملة' ? 'تاجر جملة' : 'عميل نقدي'}{cust.phone ? ` · ${cust.phone}` : ''}</small>
             </>
           ) : (
-            <b>👤 اختار العميل اللي انت عنده</b>
+            <b>عملائي ({customers.length}) · اختار عميل</b>
           )}
           <span className="rep-cust-x">{cust ? 'غيّر' : '▼'}</span>
-        </button>
+        </button>}
 
         {cust && repName && (
           <div className="rep-actions">
@@ -471,13 +514,13 @@ export default function InquiryPage() {
               >
                 {fav.includes(String(p.code)) ? '⭐' : '☆'}
               </button>
-              <button
+              {repName && <button
                 className={`i-add ${cart[p.code] ? 'on' : ''}`}
                 onClick={(e) => { e.stopPropagation(); addToCart(p); }}
                 aria-label={`ضيف ${p.name} للطلب`}
               >
                 {cart[p.code] ? num(cart[p.code], ar) : '+'}
-              </button>
+              </button>}
             </div>
           </div>
         ))}
@@ -501,58 +544,19 @@ export default function InquiryPage() {
 
       {sent && <div className="rep-toast">{sent}</div>}
       {pending > 0 && !sent && (
-        <div className="rep-toast warn">📥 {num(pending, ar)} طلب مستني النت</div>
+        <div className="rep-toast warn">📥 {num(pending, ar)} طلب لم يُرسل بعد · راجع الشبكة وتخصيص العميل</div>
       )}
 
       {/* 📄 كشف حساب العميل */}
       {account && (
-        <div className="sheet-overlay" onMouseDown={(e) => { if (e.target === e.currentTarget) setAccount(null); }}>
+        <div className="sheet-overlay" onMouseDown={(e) => { if (e.target === e.currentTarget) { statement.current++; setAccount(null); } }}>
           <div className="sheet">
             <div className="sheet-head">
               <b>📄 حساب {account.name}</b>
-              <button onClick={() => setAccount(null)}>✕</button>
+              <button onClick={() => {statement.current++; setAccount(null);}}>✕</button>
             </div>
             {accLoading ? <p className="muted" style={{ padding: 20, textAlign: 'center' }}>⏳ بنجيب الحساب...</p> : (
-              <>
-                <div className="acc-top">
-                  <div>
-                    <small>عليه دلوقتي</small>
-                    <b className={account.debt > 0 ? 'red-text' : 'green-text'}>
-                      {num(account.debt, ar)} {settings.currency}
-                    </b>
-                  </div>
-                  <div>
-                    <small>إجمالي اللي اشتراه</small>
-                    <b>{num(account.totalBought, ar)}</b>
-                  </div>
-                </div>
-                {account.lastPayment && (
-                  <p className="muted" style={{ fontSize: 13 }}>
-                    آخر دفعة: {num(account.lastPayment.amount, ar)} {settings.currency} يوم {fmtDate(account.lastPayment.date, ar)}
-                  </p>
-                )}
-                <div className="sheet-list">
-                  {account.invoices.slice(0, 25).map((r) => (
-                    <div key={r.id} className="acc-inv">
-                      <span>
-                        <b>فاتورة {num(r.number, ar)}</b>
-                        <small>{fmtDate(r.date, ar)} · {num(r.items, ar)} صنف</small>
-                      </span>
-                      <span style={{ textAlign: 'left' }}>
-                        <b>{num(r.net, ar)}</b>
-                        {r.remaining > 0
-                          ? <small className="red-text">باقي {num(r.remaining, ar)}</small>
-                          : <small className="green-text">مدفوعة</small>}
-                      </span>
-                    </div>
-                  ))}
-                  {!account.invoices.length && (
-                    <p className="muted" style={{ padding: 16, textAlign: 'center' }}>
-                      {online ? 'مفيش فواتير للعميل ده' : 'مفيش نت — والفواتير مش متخزنة على الموبايل'}
-                    </p>
-                  )}
-                </div>
-              </>
+              <RepStatement account={account} ar={ar} currency={settings.currency} />
             )}
           </div>
         </div>
@@ -593,8 +597,8 @@ export default function InquiryPage() {
       {pickCust && (() => {
         const t = custQ.trim();
         const list = t
-          ? customers.filter((c) => c.name.includes(t) || (c.phone || '').includes(t)).slice(0, 40)
-          : customers.slice(0, 40);
+          ? customers.filter((c) => c.name.includes(t) || (c.phone || '').includes(t))
+          : customers;
         return (
           <div className="sheet-overlay" onMouseDown={(e) => { if (e.target === e.currentTarget) setPickCust(false); }}>
             <div className="sheet">
@@ -616,16 +620,9 @@ export default function InquiryPage() {
                     </span>
                   </button>
                 ))}
-                {!list.length && <p className="muted" style={{ padding: 16, textAlign: 'center' }}>مفيش عميل بالاسم ده</p>}
+                {!list.length && <p className="muted" style={{ padding: 16, textAlign: 'center' }}>{scopeStatus || "مفيش عميل بالاسم ده"}</p>}
               </div>
-              {t && !customers.some((c) => c.name === t) && (
-                <button
-                  className="btn-accent sheet-new"
-                  onClick={() => { setCust({ name: t, phone: '', priceType: 'عميل نقدي' }); setPickCust(false); setCustQ(''); }}
-                >
-                  ➕ عميل جديد باسم «{t}»
-                </button>
-              )}
+
             </div>
           </div>
         );
@@ -690,9 +687,9 @@ export default function InquiryPage() {
                 </span>
               )}
               <button className="zoom-wa" onClick={() => shareProduct(zoom)}>💬 ابعته</button>
-              <button className="zoom-add" onClick={() => addToCart(zoom)}>
+              {repName && <button className="zoom-add" onClick={() => addToCart(zoom)}>
                 ➕ ضيفه للطلب{cart[zoom.code] ? ` (${num(cart[zoom.code], ar)})` : ''}
-              </button>
+              </button>}
             </div>
           </div>
         </ImageZoom>
