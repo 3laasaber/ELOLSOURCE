@@ -125,6 +125,7 @@ export default function AdminPage() {
   const [cashDevice, setCashDevice] = useState(false);
   useEffect(()=>{setCashDevice(localStorage.getItem('saqqa_cash_only_device')==='1');},[]);
   const [apkQr, setApkQr] = useState(''); // QR تنزيل تطبيق المندوب
+  const [repQr, setRepQr] = useState(''); // QR فتح تطبيق المندوب على طول
   const [tables, setTables] = useState(null); // فحص جداول السحابة
   const [checking, setChecking] = useState(false);
   // إدارة الكاشيرين بأسماء
@@ -193,10 +194,12 @@ export default function AdminPage() {
     const conf = getCloudConfig();
     if (conf) { setWizUrl(conf.url); setWizKey(conf.key); }
     // الـ QR بيشيل إعداد السحابة معاه — الموبايل بيتظبط تلقائياً أول ما يمسحه
-    const url = (st.publicBaseUrl || window.location.origin) + '/inquiry' + cloudLinkHash();
+    const base = (st.publicBaseUrl || window.location.origin).replace(/\/+$/, '');
+    QRCode.toDataURL(base + '/rep' + cloudLinkHash(), { margin: 1, width: 180 }).then(setRepQr).catch(() => {});
+    const url = base + '/inquiry' + cloudLinkHash();
     QRCode.toDataURL(url, { margin: 1, width: 180 }).then(setPhoneQr).catch(() => {});
     QRCode.toDataURL('https://t.me/saberalsaka',{margin:4,width:240}).then(setInvoiceQr).catch(()=>{});
-    const apk = (st.publicBaseUrl || window.location.origin) + '/app/alsaka-rep.apk';
+    const apk = base + '/app/alsaka-rep.apk';
     QRCode.toDataURL(apk, { margin: 1, width: 180 }).then(setApkQr).catch(() => {});
   }, []);
 
@@ -540,22 +543,21 @@ export default function AdminPage() {
         )}
 
         <div className="card">
-          <h3>🤖 تطبيق المندوب (أندرويد)</h3>
+          <h3>🛵 تطبيق المندوب</h3>
           <p className="muted" style={{ fontSize: 13, marginBottom: 8 }}>
-            المندوب يمسح الكود ده من موبايله وينزّل التطبيق — أيقونة لوحدها على الشاشة
-            فيها الأسعار وصور الأصناف.
+            طلبات وتحصيل وحسابات عملاء وكاش معاه كام — وشغّال من غير نت. كل مندوب بيدخل بكوده ويشوف شغله هو بس.
           </p>
-          {apkQr && <img src={apkQr} alt="QR تنزيل التطبيق" style={{ display: 'block', margin: '0 auto' }} />}
-          <p style={{ textAlign: 'center', fontSize: 12 }} className="muted" dir="ltr">
-            {(s.publicBaseUrl || (typeof window !== 'undefined' ? window.location.origin : '')) + '/app/alsaka-rep.apk'}
-          </p>
-          <a className="btn btn-accent" style={{ marginTop: 10, width: '100%', justifyContent: 'center' }}
-             href="/app/alsaka-rep.apk" download>
-            ⬇️ نزّل ملف التطبيق
-          </a>
+          <div style={{ display: 'flex', gap: 14, justifyContent: 'center', flexWrap: 'wrap', textAlign: 'center' }}>
+            <div>{repQr && <img src={repQr} alt="QR فتح تطبيق المندوب" style={{ display: 'block' }} />}<b style={{ fontSize: 13 }}>افتحه على طول<br />(أيفون وأندرويد)</b></div>
+            <div>{apkQr && <img src={apkQr} alt="QR تنزيل التطبيق" style={{ display: 'block' }} />}<b style={{ fontSize: 13 }}>نزّله كتطبيق<br />(أندرويد)</b></div>
+          </div>
+          <div style={{ display: 'flex', gap: 8, marginTop: 10 }}>
+            <a className="btn" style={{ flex: 1, justifyContent: 'center' }} href="/rep" target="_blank" rel="noreferrer">👀 شوفه</a>
+            <a className="btn btn-accent" style={{ flex: 1, justifyContent: 'center' }} href="/app/alsaka-rep.apk" download>⬇️ ملف أندرويد</a>
+          </div>
           <p className="muted" style={{ fontSize: 12, marginTop: 8, lineHeight: 1.8 }}>
-            أول مرة الموبايل هيسأل «السماح بتثبيت تطبيقات من مصدر غير معروف» — وافق عادي،
-            لأن التطبيق ده بتاعنا مش من جوجل بلاي.
+            اللي عنده التطبيق القديم مش محتاج ينزّل حاجة — هيتحوّل للجديد لوحده أول ما يدخل بكوده.
+            على الأيفون: افتحه من سفاري ← مشاركة ← «إضافة إلى الشاشة الرئيسية».
           </p>
         </div>
 

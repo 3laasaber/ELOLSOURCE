@@ -159,6 +159,7 @@ export default function PosPage() {
           ]);
           setCustomerName(o.trader?.name || '');
           setCustomerPhone(o.trader?.phone || '');
+          if (o.source === 'مندوب' && o.rep) setRep(o.rep); // الفاتورة تتحسب للمندوب اللي جاب الطلب
           setNumber(nextInvoiceNumber());
           sessionStorage.removeItem('saqqa_store_order');
           showToast('🛒 اتملت الفاتورة من طلب المتجر — راجعها واحفظها');

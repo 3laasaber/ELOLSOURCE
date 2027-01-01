@@ -392,23 +392,25 @@ begin
   end if;
   rid := coalesce(nullif(p_row->>'id', ''), gen_random_uuid()::text);
   if length(rid) > 80 then return jsonb_build_object('ok', false, 'error', 'bad'); end if;
-  row := (p_row - 'review') || jsonb_build_object('id', rid, 'status', 'جديد', 'createdAt', ts);
+  row := (p_row - 'review' - 'repVerified') || jsonb_build_object('id', rid, 'status', 'جديد', 'createdAt', ts);
   insert into public.store_orders (id, data, updated_at) values (rid, row, now()) on conflict (id) do nothing;
   return jsonb_build_object('ok', true, 'row', (select data from public.store_orders where id = rid));
 end $$;
 
--- كشف حساب عميل للمندوب (الحقول اللي الكشف محتاجها بس)
+-- كشف حساب عميل للمندوب (أحدث الفواتير الأول + عنوان العميل)
 create or replace function public.saqqa_rep_account(p_token text, p_name text) returns jsonb
 language plpgsql stable security definer set search_path = '' as $$
 begin
   if (public.saqqa_token_row(p_token)).token_hash is null and not public.saqqa_is_staff() then return null; end if;
   return jsonb_build_object(
+    'address', (select data->>'address' from public.customers where data->>'name' = p_name limit 1),
     'invoices', coalesce((select jsonb_agg(jsonb_build_object('id', id, 'type', data->'type', 'number', data->'number',
-        'date', data->'date', 'totals', data->'totals', 'itemsCount', jsonb_array_length(coalesce(data->'items', '[]'::jsonb))))
-      from (select id, data from public.invoices where data->'customer'->>'name' = p_name limit 300) i), '[]'::jsonb),
+        'date', data->'date', 'totals', data->'totals',
+        'itemsCount', jsonb_array_length(case when jsonb_typeof(data->'items') = 'array' then data->'items' else '[]'::jsonb end)))
+      from (select id, data from public.invoices where data->'customer'->>'name' = p_name order by data->>'date' desc nulls last limit 300) i), '[]'::jsonb),
     'payments', coalesce((select jsonb_agg(jsonb_build_object('id', id, 'date', data->'date', 'amount', data->'amount',
         'number', data->'number', 'customerName', data->'customerName'))
-      from (select id, data from public.payments where data->>'customerName' = p_name limit 300) p), '[]'::jsonb));
+      from (select id, data from public.payments where data->>'customerName' = p_name order by data->>'date' desc nulls last limit 300) p), '[]'::jsonb));
 end $$;
 
 -- ---------- الصلاحيات ----------

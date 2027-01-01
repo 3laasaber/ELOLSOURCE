@@ -26,7 +26,7 @@ import {
 } from '@/lib/db';
 import { num, fmtDate, fmtTime } from '@/lib/format';
 import { saleUnitPrice, offerNote } from '@/lib/salePricing';
-import { repLogin } from '@/lib/auth';
+import { repLogin, repAuth } from '@/lib/auth';
 import BarcodeScanner from '@/components/BarcodeScanner';
 import ImageZoom from '@/components/ImageZoom';
 import { useLazyImages } from '@/lib/useLazyImages';
@@ -84,6 +84,8 @@ export default function InquiryPage() {
       // نعرض المحلي فوراً (مفيش انتظار) — والعميل يقدر يبحث على طول
       if (!alive) return;
       const staff = sessionStorage.getItem('saqqa_authed') === '1';
+      // مندوب داخل بكوده (أو فاتح من أيقونة التطبيق القديمة): تطبيقه بقى على /rep
+      if (!staff && repAuth()?.role === 'rep' && repAuth()?.name) { window.location.replace('/rep'); return; }
       staffRef.current = staff;
       setSettings(getSettings());
       if (staff) {
@@ -268,6 +270,7 @@ export default function InquiryPage() {
       setPass('');
       return;
     }
+    if (r.role === 'rep' && r.name && !staffRef.current) { window.location.replace('/rep'); return; }
     sessionStorage.setItem('saqqa_inquiry', '1');
     if (r.name) sessionStorage.setItem('saqqa_rep_name', r.name);
     else sessionStorage.removeItem('saqqa_rep_name');

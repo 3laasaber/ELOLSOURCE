@@ -87,6 +87,7 @@ export default function Shell({ children }) {
     pathname.startsWith('/order/print/') ||
     pathname === '/login' ||
     pathname === '/inquiry' ||
+    pathname === '/rep' ||
     pathname === '/price-kiosk' ||
     pathname === '/catalog' ||
     pathname === '/store';

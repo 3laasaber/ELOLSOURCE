@@ -4,11 +4,13 @@ import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import {
   fetchStoreOrders, setStoreOrderStatus, deleteStoreOrder, getSettings, cloudEnabled, cloudTableMissing,
-  savePayment, nextPaymentNumber, getCashierName, getRole, flagStoreOrderReview,
+  savePayment, nextPaymentNumber, getCashierName, getRole, flagStoreOrderReview, storeOrderStatus,
 } from '@/lib/db';
 import { num, fmtDate, fmtTime, todayISO } from '@/lib/format';
 import { waMeLink } from '@/lib/wa';
 import { confirmBox, dangerBox, promptBox } from '@/lib/ui';
+
+const CANCELLED = 'لغاه المندوب';
 
 export default function StoreOrdersPage() {
   const router = useRouter();
@@ -41,7 +43,16 @@ export default function StoreOrdersPage() {
     return `أهلاً ${o.trader?.name} 🌹\nاستلمنا طلبك (${o.items?.length || 0} صنف بإجمالي ${num(o.total)} ${cur}) — جاري تجهيزه ونتواصل معاك.\n${settings.companyName}`;
   }
 
+  // المندوب لغى الطلب والقايمة لسه مفتوحة قدام الكاشير؟
+  async function cancelled(o) {
+    if (o.source !== 'مندوب' || (await storeOrderStatus(o.id)) !== CANCELLED) return false;
+    await confirmBox({ title: 'المندوب لغى الطلب', icon: '↩️', message: `${o.rep || 'المندوب'} لغى طلب ${o.trader?.name} — مفيش حاجة تتعمل.`, confirmText: 'تمام' });
+    reload();
+    return true;
+  }
+
   async function convert(o) {
+    if (await cancelled(o)) return;
     // بنحوّل الطلب لفاتورة بيع في شاشة البيع (بتتملى تلقائياً)
     sessionStorage.setItem('saqqa_store_order', JSON.stringify(o));
     router.push('/pos?storeOrder=' + o.id);
@@ -64,6 +75,7 @@ export default function StoreOrdersPage() {
 
   // تحصيل المندوب: الكاشير هو اللي بيعمل سند القبض بعد ما يستلم الفلوس فعلاً
   async function acceptCollection(o) {
+    if (await cancelled(o)) return;
     const amount = Number(o.total) || 0;
     const ok = await confirmBox({
       title: '💵 اعتماد تحصيل', icon: '💵', danger: !!o.review?.open,
@@ -79,7 +91,7 @@ export default function StoreOrdersPage() {
       date: todayISO(),
       customerName: o.trader?.name || '',
       amount,
-      method: 'نقدي',
+      method: o.method || 'نقدي',
       notes: `تحصيل المندوب ${o.rep || ''}${o.notes ? ' — ' + o.notes : ''}`.trim(),
       cashier: getCashierName(),
     }); } catch (e) { await confirmBox({ title:'تعذر اعتماد التحصيل', message:e.message, confirmText:'موافق' }); return; }
@@ -154,12 +166,16 @@ export default function StoreOrdersPage() {
             <div>
               <b style={{ fontSize: 16 }}>{o.kind === 'تحصيل' ? '💵' : o.source === 'مندوب' ? '🛵' : '🧑‍💼'} {o.trader?.name || 'تاجر'}</b>
               {isNew(o) ? <span className="badge red" style={{ marginRight: 8 }}>جديد</span>
-                : <span className="badge green" style={{ marginRight: 8 }}>{o.status}</span>}
+                : <span className={`badge ${o.status === CANCELLED ? 'orange' : 'green'}`} style={{ marginRight: 8 }}>{o.status}</span>}
               {o.source === 'مندوب' && (
                 <span className="badge blue" style={{ marginRight: 6 }}>
                   من المندوب{o.rep ? ` ${o.rep}` : ''}
                 </span>
               )}
+              {o.source === 'مندوب' && !o.repVerified && (
+                <span className="badge orange" style={{ marginRight: 6 }} title="الطلب ده ماجاش بكود مندوب — اتأكد منه قبل ما تنفّذه">من غير كود</span>
+              )}
+              {o.trader?.isNew && <span className="badge orange" style={{ marginRight: 6 }}>عميل جديد</span>}
               {o.review?.open && (
                 <span className="badge red" style={{ marginRight: 6 }} title={o.review.reason}>🚩 محتاج مراجعة</span>
               )}
@@ -170,7 +186,7 @@ export default function StoreOrdersPage() {
                 {num(o.total, ar)} {cur}
               </div>
               <div className="muted" style={{ fontSize: 13 }}>
-                {o.kind === 'تحصيل' ? 'تحصيل نقدي' : `${num(o.items?.length || 0, ar)} صنف`}
+                {o.kind === 'تحصيل' ? `تحصيل ${o.method || 'نقدي'}` : `${num(o.items?.length || 0, ar)} صنف`}
               </div>
             </div>
           </div>
@@ -195,7 +211,7 @@ export default function StoreOrdersPage() {
           <div style={{ display: 'flex', gap: 8, marginTop: 10, flexWrap: 'wrap' }}>
             {o.kind === 'تحصيل'
               ? isNew(o) && <button className="btn-green" onClick={() => acceptCollection(o)}>💵 استلمت الفلوس — اعمل سند قبض</button>
-              : <button className="btn-green" onClick={() => convert(o)}>🧾 حوّلها لفاتورة بيع</button>}
+              : o.status !== CANCELLED && <button className="btn-green" onClick={() => convert(o)}>🧾 حوّلها لفاتورة بيع</button>}
             {o.trader?.phone && <a className="btn" target="_blank" rel="noreferrer" href={waMeLink(o.trader.phone, traderMsg(o))}>💬 واتساب التاجر</a>}
             {isNew(o) && <button onClick={() => markDone(o)}>✔️ علّمها اتنفّذت</button>}
             {(getRole() === 'admin' || getRole() === 'accountant') && !o.review?.open && (

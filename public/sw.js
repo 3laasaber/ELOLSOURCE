@@ -8,7 +8,7 @@ const ROUTES = [
   '/', '/pos', '/login', '/invoices', '/products', '/customers', '/payments',
   '/reps', '/expenses', '/returns', '/purchases', '/order', '/statement',
   '/stocktake', '/dayclose', '/audit', '/barcodes', '/reports', '/whatsapp',
-  '/settings', '/admin', '/accountant', '/inquiry', '/item', '/quotes',
+  '/settings', '/admin', '/accountant', '/inquiry', '/rep', '/item', '/quotes',
   '/cheques', '/staff', '/offers', '/complete', '/top-customers',
   '/kits', '/waste', '/targets', '/capital', '/tasks',
   '/logo.jpg', '/icon-192.png', '/icon-512.png', '/manifest.json', '/rep-manifest.json',
@@ -16,13 +16,24 @@ const ROUTES = [
 
 // صفحة المندوب: بتتفتح من الكاش على طول (أسرع + شغالة من غير نت)
 // والتحديث بيتسحب ورا الكواليس ويستنى لفتحة الشعب الجاية
-const REP_ROUTES = ['/inquiry'];
+const REP_ROUTES = ['/inquiry', '/rep'];
+
+// الصفحة من غير ملفاتها مابتفتحش أوف لاين: بننزّل ملفاتها كلها الأول، وبعدها بس نبدّل النسخة المحفوظة.
+// (بعد أي تحديث للموقع، لو النت قطع في النص المندوب بيفضل على النسخة القديمة الكاملة)
+async function savePage(cache, path, res) {
+  const html = await res.clone().text();
+  const files = new Set((html.match(/static\/(?:chunks|css|media)\/[^"'\\\s<>?]+?\.(?:js|css|woff2?)/g) || []).map((f) => '/_next/' + f));
+  await Promise.all([...files].map(async (f) => { if (!(await cache.match(f))) await cache.add(f); }));
+  await cache.put(path, res);
+}
 
 self.addEventListener('install', (e) => {
   e.waitUntil(
     caches.open(CACHE).then((cache) =>
       // نخزّن كل صفحة لوحدها — لو صفحة فشلت منوقفش الباقي
-      Promise.all(ROUTES.map((u) => cache.add(u).catch(() => {})))
+      Promise.all(ROUTES.map((u) => (REP_ROUTES.includes(u)
+        ? fetch(u, { cache: 'no-cache' }).then((res) => (res.ok && isHtml(res) ? savePage(cache, u, res) : null))
+        : cache.add(u)).catch(() => {})))
     ).then(() => self.skipWaiting())
   );
 });
@@ -49,7 +60,7 @@ const isStatic = (url) =>
   url.pathname.startsWith('/_next/static/') ||
   url.host === 'fonts.googleapis.com' ||
   url.host === 'fonts.gstatic.com' ||
-  /\.(js|css|png|jpg|jpeg|svg|woff2?|ico)$/.test(url.pathname);
+  /\.(js|css|png|jpg|jpeg|webp|svg|woff2?|ico)$/.test(url.pathname);
 
 // طلبات التنقّل الداخلي في Next.js (RSC) — دي بيانات مش صفحة، مانخزّنهاش أبداً
 // (لو اتخزنت مكان الصفحة، الصفحة بتفتح كلام غريب بدل الشاشة)
@@ -90,8 +101,12 @@ self.addEventListener('fetch', (e) => {
         let hit = await cache.match(url.pathname);
         if (hit && !isHtml(hit)) { await cache.delete(url.pathname); hit = null; } // نسخة بايظة
         const net = fetch(e.request)
-          .then((res) => { if (res.ok && isHtml(res)) cache.put(url.pathname, res.clone()); return res; })
+          .then((res) => {
+            if (res.ok && isHtml(res)) e.waitUntil(savePage(cache, url.pathname, res.clone()).catch(() => {}));
+            return res;
+          })
           .catch(() => null);
+        e.waitUntil(net);
         return hit || (await net) || new Response('غير متصل بالإنترنت', {
           status: 503, headers: { 'Content-Type': 'text/plain; charset=utf-8' },
         });
