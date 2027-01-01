@@ -27,7 +27,12 @@ async function savePage(cache, path, res) {
   await cache.put(path, res);
 }
 
+// موبايل المندوب اللي كان عليه النسخة القديمة: صفحتها بتفتح من الكاش، فبنبدّلها وهي مفتوحة أول ما الجديدة تجهز
+const MOVED = '/__rep-app';
+let upgrade = false;
+
 self.addEventListener('install', (e) => {
+  upgrade = !!self.registration.active;
   e.waitUntil(
     caches.open(CACHE).then((cache) =>
       // نخزّن كل صفحة لوحدها — لو صفحة فشلت منوقفش الباقي
@@ -38,22 +43,26 @@ self.addEventListener('install', (e) => {
   );
 });
 
+async function dropOldCaches() {
+  const old = (await caches.keys()).filter((k) => k.startsWith('saqqa-pos-') && k !== CACHE);
+  await Promise.all(old.map((k) => caches.delete(k)));
+  await self.clients.claim();
+  const cache = await caches.open(CACHE);
+  const first = !(await cache.match(MOVED));
+  if (first) await cache.put(MOVED, new Response('1'));
+  return old.length > 0 || (first && upgrade);
+}
+
 self.addEventListener('activate', (e) => {
-  e.waitUntil(
-    caches.keys().then((keys) => {
-      const old = keys.filter((k) => k.startsWith('saqqa-pos-') && k !== CACHE);
-      return Promise.all(old.map((k) => caches.delete(k))).then(() => old.length);
-    })
-      .then((hadOld) => self.clients.claim().then(() => hadOld))
-      .then(async (hadOld) => {
-        // صفحة الاستعلام اللي اتفتحت من الكاش البايظ (ظاهر فيها كلام غريب) → نفتحها تاني صح مرة واحدة
-        if (!hadOld) return;
-        const wins = await self.clients.matchAll({ type: 'window' });
-        for (const w of wins) {
-          try { if (new URL(w.url).pathname === '/inquiry') await w.navigate(w.url); } catch {}
-        }
-      })
-  );
+  const done = dropOldCaches();
+  e.waitUntil(done);
+  // إعادة فتح الصفحة لازم تحصل برّه waitUntil: طلبات الصفحة بتستنى التفعيل يخلص، ولو التفعيل مستنيها الاتنين بيقفوا والشاشة تفضل بيضا
+  done.then(async (reopen) => {
+    if (!reopen) return;
+    for (const w of await self.clients.matchAll({ type: 'window' })) {
+      if (new URL(w.url).pathname === '/inquiry') w.navigate(w.url).catch(() => {});
+    }
+  }).catch(() => {});
 });
 
 const isStatic = (url) =>

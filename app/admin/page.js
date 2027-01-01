@@ -124,7 +124,7 @@ export default function AdminPage() {
   const [previewZoom, setPreviewZoom] = useState(65);
   const [cashDevice, setCashDevice] = useState(false);
   useEffect(()=>{setCashDevice(localStorage.getItem('saqqa_cash_only_device')==='1');},[]);
-  const [apkQr, setApkQr] = useState(''); // QR تنزيل تطبيق المندوب
+  const [repUrl, setRepUrl] = useState('');
   const [repQr, setRepQr] = useState(''); // QR فتح تطبيق المندوب على طول
   const [tables, setTables] = useState(null); // فحص جداول السحابة
   const [checking, setChecking] = useState(false);
@@ -195,12 +195,11 @@ export default function AdminPage() {
     if (conf) { setWizUrl(conf.url); setWizKey(conf.key); }
     // الـ QR بيشيل إعداد السحابة معاه — الموبايل بيتظبط تلقائياً أول ما يمسحه
     const base = (st.publicBaseUrl || window.location.origin).replace(/\/+$/, '');
+    setRepUrl(base + '/rep');
     QRCode.toDataURL(base + '/rep' + cloudLinkHash(), { margin: 1, width: 180 }).then(setRepQr).catch(() => {});
     const url = base + '/inquiry' + cloudLinkHash();
     QRCode.toDataURL(url, { margin: 1, width: 180 }).then(setPhoneQr).catch(() => {});
     QRCode.toDataURL('https://t.me/saberalsaka',{margin:4,width:240}).then(setInvoiceQr).catch(()=>{});
-    const apk = base + '/app/alsaka-rep.apk';
-    QRCode.toDataURL(apk, { margin: 1, width: 180 }).then(setApkQr).catch(() => {});
   }, []);
 
   // حفظ تلقائي: أي تعديل في الإعدادات بيتخزن لوحده بعد نص ثانية — من غير أزرار
@@ -547,9 +546,10 @@ export default function AdminPage() {
           <p className="muted" style={{ fontSize: 13, marginBottom: 8 }}>
             طلبات وتحصيل وحسابات عملاء وكاش معاه كام — وشغّال من غير نت. كل مندوب بيدخل بكوده ويشوف شغله هو بس.
           </p>
-          <div style={{ display: 'flex', gap: 14, justifyContent: 'center', flexWrap: 'wrap', textAlign: 'center' }}>
-            <div>{repQr && <img src={repQr} alt="QR فتح تطبيق المندوب" style={{ display: 'block' }} />}<b style={{ fontSize: 13 }}>افتحه على طول<br />(أيفون وأندرويد)</b></div>
-            <div>{apkQr && <img src={apkQr} alt="QR تنزيل التطبيق" style={{ display: 'block' }} />}<b style={{ fontSize: 13 }}>نزّله كتطبيق<br />(أندرويد)</b></div>
+          <div style={{ textAlign: 'center' }}>
+            {repQr && <img src={repQr} alt="QR فتح تطبيق المندوب" style={{ display: 'block', margin: '0 auto' }} />}
+            <b style={{ fontSize: 13 }}>صوّره بكاميرا موبايل المندوب، أو اكتب في المتصفح:</b>
+            <div dir="ltr" style={{ fontWeight: 800, fontSize: 16, marginTop: 4, userSelect: 'all' }}>{repUrl.replace(/^https?:\/\//, '')}</div>
           </div>
           <div style={{ display: 'flex', gap: 8, marginTop: 10 }}>
             <a className="btn" style={{ flex: 1, justifyContent: 'center' }} href="/rep" target="_blank" rel="noreferrer">👀 شوفه</a>
